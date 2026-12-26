@@ -1,6 +1,18 @@
 # Changelog
 
-## v0.3.0 (unreleased)
+## v0.3.1
+
+Released 2026-12-26.
+
+- Fixed `--include-data` export handling for common data and model directories.
+- Preserved adjacent CLI flags when a sensitive option has no value.
+- Captured the resolved experiment executable and used it for Python package inspection.
+- Redacted credentials in dependency files, package-manager output and GPU command output.
+- Added regression tests for export inclusion, command parsing, runtime resolution and dependency redaction.
+
+## v0.3.0
+
+Released 2026-12-26.
 
 - Added project-level `researchpack.toml` defaults.
 - Added command, environment and runtime-event secret redaction.

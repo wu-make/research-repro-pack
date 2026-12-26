@@ -128,12 +128,13 @@ timeout can be supplied with `--timeout 3600`.
 The recorder redacts values following common secret-like flags such as
 `--token`, `--password`, and `--api-key`. Environment variables with secret-like
 names are redacted as well, including known values in captured standard output
-and error. Secrets loaded from files or constructed at runtime may still be
-printed by a program, so review output logs before sharing.
+and error. Credentials in dependency files, package-manager output and common
+URL forms are redacted as well. Secrets loaded from files or constructed at
+runtime may still be printed by a program, so review output logs before sharing.
 
 ## What is detected automatically
 
-For Python processes, the runtime hook observes file openings, subprocess commands, `argparse` results, and files written during the run. It also records the Python executable, `pip freeze`, optional Conda export, Git commit and dirty state, GPU information when `nvidia-smi` is available, and dependency files such as `pyproject.toml` or `requirements.txt`.
+For Python processes, the runtime hook observes file openings, subprocess commands, `argparse` results, and files written during the run. It also records the resolved experiment executable, package information from that Python interpreter, optional Conda export, Git commit and dirty state, GPU information when `nvidia-smi` is available, and dependency files such as `pyproject.toml`, `researchpack.toml` or `requirements.txt`.
 
 R commands receive a temporary `R_PROFILE_USER` profile that records common `read.csv`, `read.delim`, `readRDS`, `load`, `source`, `write.csv`, and `saveRDS` calls. MATLAB commands receive a temporary startup path and an `fopen` wrapper. Both hooks write JSONL evidence inside the run directory and never change the project source. The manifest records when a runtime bypasses its hook, such as `R --vanilla` or a MATLAB invocation that skips startup files.
 
@@ -232,10 +233,10 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.2.0`. The `main` branch contains the upcoming
-`v0.3.0` work for project configuration, sensitive-value redaction and timeout
-controlled process-tree cleanup. Native runtime coverage remains observational.
-Review warnings before treating a run as fully reproducible.
+The latest PyPI release is `v0.3.1`. This release includes fixes for data
+export, sensitive-option parsing, runtime executable capture and dependency-file
+redaction. Native runtime coverage remains observational. Review warnings before
+treating a run as fully reproducible.
 
 ## Topics
 

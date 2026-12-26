@@ -15,6 +15,7 @@ EXPORT_IGNORE_DIRS = IGNORE_DIRS | {
     ".codex", ".codex_tmp", ".opencode", ".swarm", ".tmp", "tmp", "outputs", "actual-output",
     "results", "runs", "logs", "checkpoints", "weights", "models", "datasets", "data",
 }
+EXPORT_DATA_DIRS = {"data", "datasets", "models", "weights", "checkpoints"}
 SOURCE_CODE_SUFFIXES = SOURCE_SUFFIXES - {".json", ".txt", ".ipynb"}
 
 
@@ -42,8 +43,9 @@ def _copy_project_files(project_root: Path, destination: Path, include_data: boo
     copied: list[dict[str, Any]] = []
     total_bytes = 0
     destination.mkdir(parents=True, exist_ok=True)
+    ignored_dirs = EXPORT_IGNORE_DIRS - EXPORT_DATA_DIRS if include_data else EXPORT_IGNORE_DIRS
     for directory, dirs, names in os.walk(project_root):
-        dirs[:] = [item for item in dirs if item not in EXPORT_IGNORE_DIRS]
+        dirs[:] = [item for item in dirs if item not in ignored_dirs]
         for name in names:
             source = Path(directory) / name
             if not (_should_copy_source(source) or (include_data and _should_copy_data(source))):

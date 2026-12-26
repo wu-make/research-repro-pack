@@ -62,7 +62,7 @@ class RunRecorder:
         chunks: list[str] = []
         with target.open("w", encoding="utf-8", errors="replace") as output:
             for line in iter(stream.readline, ""):
-                safe_line = redact_text(line, redact_values)
+                safe_line = redact_text(line, redact_values, self.redact_patterns)
                 output.write(safe_line)
                 output.flush()
                 chunks.append(safe_line)
@@ -132,8 +132,8 @@ class RunRecorder:
             "redact_patterns": list(self.redact_patterns),
             "language_hooks": self.language_hooks,
         })
-        environment = collect_environment(self.project_root, safe_command, env, self.redact_patterns)
-        environment["dependency_files"] = collect_dependency_files(self.project_root)
+        environment = collect_environment(self.project_root, safe_command, env, self.redact_patterns, known_secret_values)
+        environment["dependency_files"] = collect_dependency_files(self.project_root, self.redact_patterns, known_secret_values)
         environment["researchpack"] = {
             "language": self.language_hooks.get("language"),
             "language_hooks_enabled": bool(self.language_hooks.get("enabled")),

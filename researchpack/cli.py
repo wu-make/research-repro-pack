@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
             result = {
                 "project": str(project),
                 "source_inventory": source_inventory(project, max(1, int(args.max_hash_mb if args.max_hash_mb is not None else config_value(project_config, "max_hash_mb", 1024))) * 1024 * 1024),
-                "dependency_files": collect_dependency_files(project),
+                "dependency_files": collect_dependency_files(project, _configured_redact_names(project_config, [])),
             }
             if args.out:
                 write_json(natural_path(args.out), result)

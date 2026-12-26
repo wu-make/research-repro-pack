@@ -9,35 +9,70 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .utils import git_info, redact_environment, run_capture, utc_now
+from .utils import git_info, redact_environment, redact_text, run_capture, utc_now
 
 
-def _package_managers() -> dict[str, Any]:
+_INSTRUMENTATION_KEYS = {
+    "RESEARCHPACK_ENABLE_HOOK", "RESEARCHPACK_RUN_DIR", "RESEARCHPACK_PROJECT_ROOT",
+    "RESEARCHPACK_REDACT_PATTERNS", "RESEARCHPACK_LANGUAGE", "RESEARCHPACK_ORIGINAL_R_PROFILE_USER",
+}
+
+
+def resolve_command_executable(command: list[str], env: dict[str, str]) -> str | None:
+    if not command:
+        return None
+    candidate = str(command[0])
+    if Path(candidate).is_absolute() or os.sep in candidate or (os.altsep and os.altsep in candidate):
+        return str(Path(candidate).expanduser())
+    return shutil.which(candidate, path=env.get("PATH")) or candidate
+
+
+def _metadata_environment(env: dict[str, str]) -> dict[str, str]:
+    return {key: value for key, value in env.items() if key not in _INSTRUMENTATION_KEYS}
+
+
+def _package_managers(project_root: Path, command: list[str], env: dict[str, str], redact_patterns: tuple[str, ...], redact_values: tuple[str, ...]) -> dict[str, Any]:
     result: dict[str, Any] = {}
-    pip = run_capture([sys.executable, "-m", "pip", "freeze"], Path.cwd(), timeout=60)
-    result["pip_freeze"] = pip["stdout"].splitlines() if pip.get("returncode") == 0 else []
-    conda = shutil.which("conda")
+    metadata_env = _metadata_environment(env)
+    executable = resolve_command_executable(command, env)
+    result["command_executable"] = executable
+    python_executable = executable if executable and Path(executable).name.lower().startswith(("python", "pypy")) else None
+    result["python_executable"] = python_executable
+    if python_executable:
+        pip = run_capture([python_executable, "-m", "pip", "freeze"], project_root, env=metadata_env, timeout=60)
+        result["pip_freeze"] = redact_text(pip["stdout"], redact_values, redact_patterns).splitlines() if pip.get("returncode") == 0 else []
+        result["pip_freeze_returncode"] = pip.get("returncode")
+        result["pip_freeze_timed_out"] = bool(pip.get("timed_out"))
+    else:
+        result["pip_freeze"] = []
+        result["pip_freeze_status"] = "not_applicable"
+    conda = shutil.which("conda", path=metadata_env.get("PATH"))
     if conda:
-        exported = run_capture([conda, "env", "export", "--no-builds"], Path.cwd(), timeout=60)
-        result["conda_env_export"] = exported["stdout"] if exported.get("returncode") == 0 else None
+        exported = run_capture([conda, "env", "export", "--no-builds"], project_root, env=metadata_env, timeout=60)
+        result["conda_env_export"] = redact_text(exported["stdout"], redact_values, redact_patterns) if exported.get("returncode") == 0 else None
+        result["conda_env_export_returncode"] = exported.get("returncode")
     return result
 
 
-def _gpu_info() -> dict[str, Any] | None:
-    nvidia = shutil.which("nvidia-smi")
+def _gpu_info(project_root: Path, env: dict[str, str], redact_patterns: tuple[str, ...], redact_values: tuple[str, ...]) -> dict[str, Any] | None:
+    metadata_env = _metadata_environment(env)
+    nvidia = shutil.which("nvidia-smi", path=metadata_env.get("PATH"))
     if not nvidia:
         return None
     result = run_capture(
         [nvidia, "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
-        Path.cwd(),
+        project_root,
+        env=metadata_env,
         timeout=20,
     )
     if result.get("returncode") != 0:
-        return {"available": False, "error": result.get("stderr", "")[-500:]}
-    return {"available": True, "rows": [line.strip() for line in result["stdout"].splitlines() if line.strip()]}
+        return {"available": False, "error": redact_text(result.get("stderr", "")[-500:], redact_values, redact_patterns)}
+    return {"available": True, "rows": [line.strip() for line in redact_text(result["stdout"], redact_values, redact_patterns).splitlines() if line.strip()]}
 
 
-def collect_environment(project_root: Path, command: list[str], env: dict[str, str], redact_patterns: tuple[str, ...] = ()) -> dict[str, Any]:
+def collect_environment(project_root: Path, command: list[str], env: dict[str, str], redact_patterns: tuple[str, ...] = (), redact_values: tuple[str, ...] = ()) -> dict[str, Any]:
+    runtime_executable = resolve_command_executable(command, env)
+    packages = _package_managers(project_root, command, env, redact_patterns, redact_values)
     return {
         "captured_at": utc_now(),
         "platform": {
@@ -49,19 +84,23 @@ def collect_environment(project_root: Path, command: list[str], env: dict[str, s
             "python": sys.version,
             "python_executable": sys.executable,
         },
+        "runtime": {
+            "command_executable": runtime_executable,
+            "python_executable": packages.get("python_executable"),
+        },
         "project_root": str(project_root),
         "command": command,
         "git": git_info(project_root),
-        "packages": _package_managers(),
-        "gpu": _gpu_info(),
+        "packages": packages,
+        "gpu": _gpu_info(project_root, env, redact_patterns, redact_values),
         "environment": redact_environment(dict(env), redact_patterns),
         "environment_keys": sorted(env),
     }
 
 
-def collect_dependency_files(root: Path) -> list[dict[str, Any]]:
+def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), redact_values: tuple[str, ...] = ()) -> list[dict[str, Any]]:
     names = {
-        "requirements.txt", "requirements-dev.txt", "environment.yml", "environment.yaml",
+        "requirements.txt", "requirements-dev.txt", "environment.yml", "environment.yaml", "researchpack.toml",
         "pyproject.toml", "poetry.lock", "Pipfile", "Pipfile.lock", "package.json",
         "package-lock.json", "yarn.lock", "Cargo.toml", "go.mod", "renv.lock",
     }
@@ -73,7 +112,7 @@ def collect_dependency_files(root: Path) -> list[dict[str, Any]]:
             continue
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
-            found.append({"path": path.relative_to(root).as_posix(), "size": path.stat().st_size, "content": text[:200_000]})
+            found.append({"path": path.relative_to(root).as_posix(), "size": path.stat().st_size, "content": redact_text(text[:200_000], redact_values, redact_patterns)})
         except OSError:
             continue
     return found

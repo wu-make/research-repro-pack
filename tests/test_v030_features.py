@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -8,9 +9,11 @@ import unittest
 from pathlib import Path
 
 from researchpack.config import load_project_config
+from researchpack.environment import collect_dependency_files, resolve_command_executable
+from researchpack.exporter import _copy_project_files
 from researchpack.models import RunConfig
 from researchpack.recorder import RunRecorder
-from researchpack.utils import redact_command, redact_environment
+from researchpack.utils import redact_command, redact_environment, redact_text
 
 
 class V030FeatureTests(unittest.TestCase):
@@ -22,9 +25,45 @@ class V030FeatureTests(unittest.TestCase):
         self.assertEqual(safe[-1], "3")
         custom = redact_command(["train.py", "--projectcode", "custom-secret"], ("projectcode",))
         self.assertNotIn("custom-secret", custom)
+        self.assertEqual(redact_command(["train.py", "--token", "--epochs", "3"]), ["train.py", "--token", "--epochs", "3"])
         env = redact_environment({"SAFE_VALUE": "visible", "MY_TOKEN": "hidden"})
         self.assertEqual(env["SAFE_VALUE"], "visible")
         self.assertEqual(env["MY_TOKEN"], "<redacted>")
+        self.assertEqual(redact_text("API_TOKEN=abc123 password='raw secret' https://user:pass@example.invalid/x"), "API_TOKEN=<redacted> password=<redacted> https://<redacted>@example.invalid/x")
+
+    def test_include_data_copies_data_directories_only_when_requested(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project"
+            project.mkdir()
+            (project / "data").mkdir()
+            (project / "data" / "sample.csv").write_text("x\n1\n", encoding="utf-8")
+            (project / "script.py").write_text("print('ok')\n", encoding="utf-8")
+            without_data = Path(directory) / "without-data"
+            with_data = Path(directory) / "with-data"
+            _copy_project_files(project, without_data, include_data=False, max_hash_bytes=1024)
+            _copy_project_files(project, with_data, include_data=True, max_hash_bytes=1024)
+            self.assertFalse((without_data / "data" / "sample.csv").exists())
+            self.assertTrue((with_data / "data" / "sample.csv").exists())
+
+    def test_dependency_files_redact_credentials_and_include_project_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / "researchpack.toml").write_text("[run]\nstore = '.researchpack'\n", encoding="utf-8")
+            (project / "requirements.txt").write_text(
+                "private @ https://user:raw-password@example.invalid/pkg\nAPI_TOKEN=raw-token\n",
+                encoding="utf-8",
+            )
+            files = {item["path"]: item["content"] for item in collect_dependency_files(project)}
+            self.assertIn("researchpack.toml", files)
+            self.assertNotIn("raw-password", files["requirements.txt"])
+            self.assertNotIn("raw-token", files["requirements.txt"])
+
+    def test_runtime_executable_resolution_uses_command_and_path(self):
+        self.assertEqual(resolve_command_executable([sys.executable], dict()), sys.executable)
+        self.assertEqual(
+            os.path.normcase(resolve_command_executable(["python"], {"PATH": str(Path(sys.executable).parent)})),
+            os.path.normcase(sys.executable),
+        )
 
     def test_project_config_loads_run_table(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -56,6 +95,9 @@ class V030FeatureTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr)
             run_line = next(line for line in completed.stdout.splitlines() if line.startswith("run_dir:"))
             self.assertIn("records", run_line)
+            run_dir = Path(run_line.split(":", 1)[1].strip())
+            environment = json.loads((run_dir / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual(os.path.normcase(environment["runtime"]["python_executable"]), os.path.normcase(sys.executable))
 
     def test_timeout_terminates_process_tree_and_records_warning(self):
         with tempfile.TemporaryDirectory() as directory:

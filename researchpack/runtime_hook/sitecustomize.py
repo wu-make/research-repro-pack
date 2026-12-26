@@ -53,6 +53,10 @@ def _sensitive(name: Any) -> bool:
     return bool(_secret_re.search(str(name)))
 
 
+def _looks_like_option(value: str) -> bool:
+    return value == "--" or value.startswith("--") or (len(value) > 1 and value[0] == "-" and value[1].isalpha())
+
+
 def _redact_command(command: Any) -> Any:
     if not isinstance(command, (list, tuple)):
         return command
@@ -61,9 +65,11 @@ def _redact_command(command: Any) -> Any:
     for item in command:
         text = str(item)
         if redact_next:
-            result.append("<redacted>")
+            if not _looks_like_option(text):
+                result.append("<redacted>")
+                redact_next = False
+                continue
             redact_next = False
-            continue
         if text.startswith("-"):
             flag = text.lstrip("-")
             if "=" in flag:

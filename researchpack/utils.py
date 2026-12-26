@@ -12,6 +12,7 @@ from typing import Any, Iterable
 
 SECRET_KEY_RE = re.compile(r"(pass(word)?|token|secret|api[_-]?key|private|credential|auth|cookie)", re.I)
 REDACTED = "<redacted>"
+_URL_CREDENTIAL_RE = re.compile(r"(?P<prefix>https?://)(?P<userinfo>[^/\s@]+)@", re.I)
 
 
 def _sensitive_pattern(patterns: Iterable[str] = ()) -> re.Pattern[str]:
@@ -28,6 +29,10 @@ def redact_value(name: Any, value: Any, patterns: Iterable[str] = ()) -> Any:
     return REDACTED if is_sensitive_name(name, patterns) else value
 
 
+def _looks_like_option(value: str) -> bool:
+    return value == "--" or value.startswith("--") or (len(value) > 1 and value[0] == "-" and value[1].isalpha())
+
+
 def redact_command(command: list[str] | tuple[str, ...], patterns: Iterable[str] = ()) -> list[str]:
     """Redact values following sensitive CLI flags while preserving the command shape."""
     result: list[str] = []
@@ -35,9 +40,11 @@ def redact_command(command: list[str] | tuple[str, ...], patterns: Iterable[str]
     for token in command:
         text = str(token)
         if redact_next:
-            result.append(REDACTED)
+            if not _looks_like_option(text):
+                result.append(REDACTED)
+                redact_next = False
+                continue
             redact_next = False
-            continue
         if text.startswith("-"):
             flag = text.lstrip("-")
             if "=" in flag:
@@ -158,10 +165,11 @@ def sensitive_values(command: Iterable[str], environment: dict[str, str], patter
     for token in command:
         text = str(token)
         if redact_next:
-            if len(text) >= 4:
+            if not _looks_like_option(text) and len(text) >= 4:
                 values.add(text)
+                redact_next = False
+                continue
             redact_next = False
-            continue
         if text.startswith("-"):
             flag = text.lstrip("-")
             if "=" in flag:
@@ -177,16 +185,21 @@ def sensitive_values(command: Iterable[str], environment: dict[str, str], patter
     return tuple(sorted(values, key=len, reverse=True))
 
 
-def redact_text(text: str, values: Iterable[str] = ()) -> str:
-    """Replace known secret values in captured text without changing other output."""
+def redact_text(text: str, values: Iterable[str] = (), patterns: Iterable[str] = ()) -> str:
+    """Replace known secret values and common credential forms in captured text."""
     result = str(text)
     for value in values:
         if value:
             result = result.replace(str(value), REDACTED)
+    result = _URL_CREDENTIAL_RE.sub(lambda match: match.group("prefix") + REDACTED + "@", result)
+    names = [SECRET_KEY_RE.pattern]
+    names.extend(re.escape(str(item)) for item in patterns if str(item).strip())
+    key_pattern = re.compile(r"(?i)([A-Za-z0-9_.-]*(?:" + "|".join(names) + r")[A-Za-z0-9_.-]*\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)")
+    result = key_pattern.sub(lambda match: match.group(1) + REDACTED, result)
     return result
 
 
-def run_capture(command: list[str], cwd: Path, env: dict[str, str] | None = None, timeout: int | None = None) -> dict[str, Any]:
+def run_capture(command: list[str], cwd: Path, env: dict[str, str] | None = None, timeout: float | None = None) -> dict[str, Any]:
     try:
         completed = subprocess.run(
             command,
