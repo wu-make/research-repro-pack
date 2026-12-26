@@ -100,6 +100,51 @@ python -m researchpack dashboard --project ./my-project --open
 
 The server is intentionally simple. Stop it with `Ctrl+C`. Use `--host 0.0.0.0` only on a trusted network because the dashboard exposes local project metadata.
 
+### Dashboard walkthrough
+
+Run one or more experiments first, then start the dashboard from the project root:
+
+```bash
+python -m researchpack run --project ./my-project -- python train.py --config configs/base.yaml
+python -m researchpack dashboard --project ./my-project --host 127.0.0.1 --port 8765
+```
+
+Open `http://127.0.0.1:8765/`. Select a run to inspect its command, language, observed inputs, artifacts, warnings, and HTML report. The server reads `.researchpack/runs/` directly and does not upload project files.
+
+## R example
+
+Run an R script through the wrapper. The temporary profile records common base R file APIs and is saved with the run evidence:
+
+```bash
+python -m researchpack run --project ./r-project -- Rscript analysis.R
+```
+
+For example, `analysis.R` can use ordinary relative paths:
+
+```r
+data <- read.csv("data/train.csv")
+fit <- lm(target ~ feature, data = data)
+write.csv(data.frame(prediction = predict(fit)), "outputs/predictions.csv", row.names = FALSE)
+```
+
+Avoid `Rscript --vanilla` when you want the profile hook. If a project requires that mode, the command, environment, outputs, and limitation warning are still recorded.
+
+## MATLAB example
+
+Run a batch MATLAB entry point from the project directory:
+
+```bash
+python -m researchpack run --project ./matlab-project -- matlab -batch "run('analysis.m')"
+```
+
+On Windows, use the full executable path when MATLAB is not on `PATH`:
+
+```powershell
+python -m researchpack run --project . -- "C:\Program Files\MATLAB\R2022a\bin\matlab.exe" -batch "run('analysis.m')"
+```
+
+The generated startup and `fopen` hook files are kept in the run directory and copied into an export package for review. MATLAB startup behavior varies by invocation, so the report retains the command and standard output as fallback evidence.
+
 Paths containing `train`, `val`, `test`, `dataset`, `config`, `checkpoint`, `weights`, or `model` receive a role hint. These are review hints based on names. They are deliberately labelled as candidates instead of being presented as ground truth.
 
 Native programs and custom loaders may not pass through Python's file APIs. For those cases, the manifest records the command and known outputs, while the report warns that file observation is incomplete.
@@ -137,7 +182,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The current release is an alpha focused on dependable local capture, transparent reports, a local dashboard, and best-effort R, MATLAB, shell, and native command evidence. Native runtime coverage remains observational. Review warnings before treating a run as fully reproducible.
+The current release is `v0.2.0`, an alpha focused on dependable local capture, transparent reports, a local dashboard, and best-effort R, MATLAB, shell, and native command evidence. Native runtime coverage remains observational. Review warnings before treating a run as fully reproducible.
 
 ## Topics
 
