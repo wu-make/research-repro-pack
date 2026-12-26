@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0 (unreleased)
+
+- Added project-level `researchpack.toml` defaults.
+- Added command, environment and runtime-event secret redaction.
+- Added configurable execution timeouts with process-tree termination.
+- Added regression tests for configuration, redaction and timeout behavior.
+
 ## v0.2.0
 
 Released 2026-12-26.

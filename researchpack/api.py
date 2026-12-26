@@ -5,14 +5,15 @@ from pathlib import Path
 from typing import Any
 
 from .models import json_safe
-from .utils import append_jsonl, utc_now
+from .utils import append_jsonl, redact_event, utc_now
 
 
 def _event(event: str, **payload: Any) -> bool:
     run_dir = os.environ.get("RESEARCHPACK_RUN_DIR")
     if not run_dir:
         return False
-    append_jsonl(Path(run_dir) / "runtime_events.jsonl", {"time": utc_now(), "pid": os.getpid(), "event": event, **json_safe(payload)})
+    patterns = tuple(item for item in os.environ.get("RESEARCHPACK_REDACT_PATTERNS", "").split(",") if item)
+    append_jsonl(Path(run_dir) / "runtime_events.jsonl", redact_event({"time": utc_now(), "pid": os.getpid(), "event": event, **json_safe(payload)}, patterns))
     return True
 
 

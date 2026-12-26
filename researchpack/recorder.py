@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from .environment import collect_dependency_files, collect_environment
 from .inventory import build_data_usage, source_inventory
 from .language_hooks import prepare_language_hooks
 from .models import RunConfig
-from .utils import append_jsonl, load_jsonl, natural_path, parse_command_parameters, relative_or_absolute, sha256_file, utc_now, write_json
+from .utils import append_jsonl, load_jsonl, natural_path, parse_command_parameters, redact_command, redact_environment, redact_event, redact_text, relative_or_absolute, sensitive_values, sha256_file, utc_now, write_json
 
 
 class RunRecorder:
@@ -29,6 +30,10 @@ class RunRecorder:
         self.started_ns = time.time_ns()
         self.language_hooks: dict[str, Any] = {"language": "unknown", "enabled": False, "files": [], "warnings": []}
 
+    @property
+    def redact_patterns(self) -> tuple[str, ...]:
+        return tuple(self.config.redact_patterns)
+
     def _child_environment(self) -> dict[str, str]:
         env = dict(os.environ)
         env.update({str(key): str(value) for key, value in self.config.env_overrides.items()})
@@ -38,6 +43,7 @@ class RunRecorder:
         env["RESEARCHPACK_ENABLE_HOOK"] = "1"
         env["RESEARCHPACK_RUN_DIR"] = str(self.run_dir)
         env["RESEARCHPACK_PROJECT_ROOT"] = str(self.project_root)
+        env["RESEARCHPACK_REDACT_PATTERNS"] = ",".join(self.redact_patterns)
         language = self.language_hooks.get("language")
         if language:
             env["RESEARCHPACK_LANGUAGE"] = str(language)
@@ -52,15 +58,16 @@ class RunRecorder:
             env["MATLABPATH"] = hook_path + (os.pathsep + existing_matlab_path if existing_matlab_path else "")
         return env
 
-    def _write_streaming(self, stream, target: Path, console_stream) -> str:
+    def _write_streaming(self, stream, target: Path, console_stream, redact_values: tuple[str, ...] = ()) -> str:
         chunks: list[str] = []
         with target.open("w", encoding="utf-8", errors="replace") as output:
             for line in iter(stream.readline, ""):
-                output.write(line)
+                safe_line = redact_text(line, redact_values)
+                output.write(safe_line)
                 output.flush()
-                chunks.append(line)
+                chunks.append(safe_line)
                 try:
-                    console_stream.write(line)
+                    console_stream.write(safe_line)
                     console_stream.flush()
                 except (OSError, UnicodeError):
                     pass
@@ -110,35 +117,45 @@ class RunRecorder:
         command = list(self.config.command)
         self.language_hooks = prepare_language_hooks(self.run_dir, command)
         env = self._child_environment()
+        safe_command = redact_command(command, self.redact_patterns)
+        known_secret_values = sensitive_values(command, env, self.redact_patterns)
         write_json(self.run_dir / "run_config.json", {
             "project_root": str(self.project_root),
             "store_root": str(self.store_root),
-            "command": command,
-            "env_overrides": {key: "<redacted>" if any(token in key.lower() for token in ("pass", "token", "secret", "key")) else value for key, value in self.config.env_overrides.items()},
+            "command": safe_command,
+            "env_overrides": redact_environment(dict(self.config.env_overrides), self.redact_patterns),
             "include_source": self.config.include_source,
             "include_data": self.config.include_data,
             "max_hash_bytes": self.config.max_hash_bytes,
             "native_trace": self.config.native_trace,
+            "timeout_seconds": self.config.timeout_seconds,
+            "redact_patterns": list(self.redact_patterns),
             "language_hooks": self.language_hooks,
         })
-        environment = collect_environment(self.project_root, command, env)
+        environment = collect_environment(self.project_root, safe_command, env, self.redact_patterns)
         environment["dependency_files"] = collect_dependency_files(self.project_root)
         environment["researchpack"] = {
             "language": self.language_hooks.get("language"),
             "language_hooks_enabled": bool(self.language_hooks.get("enabled")),
             "native_trace_requested": self.config.native_trace,
             "native_trace_available": bool(os.name != "nt" and shutil.which("strace")),
+            "timeout_seconds": self.config.timeout_seconds,
         }
         write_json(self.run_dir / "environment.json", environment)
         if self.config.include_source:
             write_json(self.run_dir / "source_inventory.json", source_inventory(self.project_root, self.config.max_hash_bytes))
-        append_jsonl(self.run_dir / "runtime_events.jsonl", {"event": "recorder_start", "time": self.started_at, "command": command})
+        append_jsonl(self.run_dir / "runtime_events.jsonl", {"event": "recorder_start", "time": self.started_at, "command": safe_command})
         stdout_path = self.run_dir / "stdout.log"
         stderr_path = self.run_dir / "stderr.log"
         started = time.perf_counter()
         timed_out = False
         try:
             command_to_run = self._native_trace_command(command)
+            popen_kwargs: dict[str, Any] = {}
+            if os.name == "nt":
+                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            else:
+                popen_kwargs["start_new_session"] = True
             process = subprocess.Popen(
                 command_to_run,
                 cwd=str(self.project_root),
@@ -149,12 +166,13 @@ class RunRecorder:
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,
+                **popen_kwargs,
             )
             append_jsonl(self.run_dir / "runtime_events.jsonl", {
                 "event": "process_start",
                 "time": utc_now(),
                 "pid": process.pid,
-                "command": command,
+                "command": safe_command,
                 "language": self.language_hooks.get("language"),
                 "api": "researchpack",
             })
@@ -164,7 +182,7 @@ class RunRecorder:
             stderr_text = ""
 
             def collect(stream, path, console, holder, key):
-                holder[key] = self._write_streaming(stream, path, console)
+                holder[key] = self._write_streaming(stream, path, console, known_secret_values)
 
             holders: dict[str, str] = {}
             threads = [
@@ -173,7 +191,11 @@ class RunRecorder:
             ]
             for thread in threads:
                 thread.start()
-            process.wait()
+            try:
+                process.wait(timeout=self.config.timeout_seconds if self.config.timeout_seconds and self.config.timeout_seconds > 0 else None)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                self._terminate_process_tree(process)
             for thread in threads:
                 thread.join(timeout=5)
             if process.stdout is not None:
@@ -188,11 +210,13 @@ class RunRecorder:
             stderr_path.write_text(stderr_text, encoding="utf-8")
             returncode = None
         duration = time.perf_counter() - started
-        events = [event for event in load_jsonl(self.run_dir / "runtime_events.jsonl") if not self._event_is_internal(event)]
-        events.extend(event for event in self._native_trace_events() if not self._event_is_internal(event))
+        if timed_out:
+            append_jsonl(self.run_dir / "runtime_events.jsonl", {"event": "process_timeout", "time": utc_now(), "timeout_seconds": self.config.timeout_seconds})
+        events = [redact_event(event, self.redact_patterns) for event in load_jsonl(self.run_dir / "runtime_events.jsonl") if not self._event_is_internal(event)]
+        events.extend(redact_event(event, self.redact_patterns) for event in self._native_trace_events() if not self._event_is_internal(event))
         data_usage = build_data_usage(events, self.project_root, self.config.max_hash_bytes)
         artifacts = self._artifact_records(data_usage)
-        parameters = parse_command_parameters(command) + [event for event in events if event.get("event") in {"argparse", "explicit_param", "process_start"}]
+        parameters = parse_command_parameters(command, self.redact_patterns) + [event for event in events if event.get("event") in {"argparse", "explicit_param", "process_start"}]
         metrics = [event for event in events if event.get("event") == "metric"]
         write_json(self.run_dir / "data_usage.json", data_usage)
         write_json(self.run_dir / "artifacts.json", artifacts)
@@ -209,7 +233,7 @@ class RunRecorder:
             "returncode": returncode,
             "timed_out": timed_out,
             "project_root": str(self.project_root),
-            "command": command,
+            "command": safe_command,
             "run_dir": str(self.run_dir),
             "stdout": "stdout.log",
             "stderr": "stderr.log",
@@ -223,10 +247,36 @@ class RunRecorder:
             "language_hooks_enabled": bool(self.language_hooks.get("enabled")),
             "native_trace_requested": self.config.native_trace,
             "native_trace_available": bool(os.name != "nt" and shutil.which("strace")),
-            "warnings": self._warnings(returncode, events, environment, data_usage),
+            "warnings": self._warnings(returncode, events, environment, data_usage, timed_out),
         }
         write_json(self.run_dir / "run.json", result)
         return result
+
+    def _terminate_process_tree(self, process: subprocess.Popen) -> None:
+        """Terminate the process group created for the experiment."""
+        if process.poll() is not None:
+            return
+        if os.name == "nt":
+            try:
+                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False, timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=3)
+            except (ProcessLookupError, subprocess.TimeoutExpired, OSError):
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except (ProcessLookupError, OSError):
+                    pass
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                process.kill()
+            except OSError:
+                pass
 
     def _event_is_internal(self, event: dict[str, Any]) -> bool:
         raw_path = event.get("path")
@@ -271,10 +321,12 @@ class RunRecorder:
             return []
         return events
 
-    def _warnings(self, returncode: int | None, events: list[dict[str, Any]], environment: dict[str, Any], data_usage: list[dict[str, Any]]) -> list[str]:
+    def _warnings(self, returncode: int | None, events: list[dict[str, Any]], environment: dict[str, Any], data_usage: list[dict[str, Any]], timed_out: bool = False) -> list[str]:
         warnings: list[str] = []
         if returncode != 0:
             warnings.append("The command returned a non-zero exit code.")
+        if timed_out:
+            warnings.append(f"The command exceeded the timeout of {self.config.timeout_seconds} seconds and its process tree was terminated.")
         if not any(event.get("event") == "file_access" for event in events):
             warnings.append("No file access was observed. The process may be non-Python, use a native loader, or finish before the hook loaded.")
         if environment.get("git", {}).get("dirty"):

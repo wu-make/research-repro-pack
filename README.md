@@ -100,6 +100,37 @@ python -m researchpack export --project ./my-project --run RUN_ID --out ./repro_
 python -m researchpack snapshot --project ./my-project --out snapshot.json
 ```
 
+## Project configuration
+
+Create a local configuration file once and let the wrapper reuse safe defaults:
+
+```bash
+python -m researchpack init --project ./my-project
+```
+
+The generated `researchpack.toml` can set the recording store, hash limit,
+native tracing, timeout and project-specific secret names:
+
+```toml
+[run]
+store = ".researchpack"
+include_source = true
+include_data = false
+native_trace = false
+max_hash_mb = 1024
+timeout_seconds = 3600
+redact_names = ["wandb", "internal_key"]
+```
+
+Command-line options override the corresponding project defaults. A one-off
+timeout can be supplied with `--timeout 3600`.
+
+The recorder redacts values following common secret-like flags such as
+`--token`, `--password`, and `--api-key`. Environment variables with secret-like
+names are redacted as well, including known values in captured standard output
+and error. Secrets loaded from files or constructed at runtime may still be
+printed by a program, so review output logs before sharing.
+
 ## What is detected automatically
 
 For Python processes, the runtime hook observes file openings, subprocess commands, `argparse` results, and files written during the run. It also records the Python executable, `pip freeze`, optional Conda export, Git commit and dirty state, GPU information when `nvidia-smi` is available, and dependency files such as `pyproject.toml` or `requirements.txt`.
@@ -201,7 +232,10 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The current release is `v0.2.0`, an alpha focused on dependable local capture, transparent reports, a local dashboard, and best-effort R, MATLAB, shell, and native command evidence. Native runtime coverage remains observational. Review warnings before treating a run as fully reproducible.
+The latest PyPI release is `v0.2.0`. The `main` branch contains the upcoming
+`v0.3.0` work for project configuration, sensitive-value redaction and timeout
+controlled process-tree cleanup. Native runtime coverage remains observational.
+Review warnings before treating a run as fully reproducible.
 
 ## Topics
 

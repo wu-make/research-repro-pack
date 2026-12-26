@@ -15,6 +15,8 @@ class RunConfig:
     include_data: bool = False
     max_hash_bytes: int = 1_073_741_824
     native_trace: bool = False
+    timeout_seconds: float | None = None
+    redact_patterns: tuple[str, ...] = ()
 
 
 def json_safe(value: Any) -> Any:

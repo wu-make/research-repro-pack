@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -26,6 +27,10 @@ _run_dir = os.environ.get("RESEARCHPACK_RUN_DIR")
 _enabled = os.environ.get("RESEARCHPACK_ENABLE_HOOK") == "1" and bool(_run_dir)
 _event_path = os.path.join(_run_dir, "runtime_events.jsonl") if _enabled else None
 _lock = threading.Lock()
+_redact_patterns = tuple(item for item in os.environ.get("RESEARCHPACK_REDACT_PATTERNS", "").split(",") if item)
+_secret_parts = [r"pass(word)?", r"token", r"secret", r"api[_-]?key", r"private", r"credential", r"auth", r"cookie"]
+_secret_parts.extend(re.escape(item) for item in _redact_patterns)
+_secret_re = re.compile("(?:" + "|".join(_secret_parts) + ")", re.I)
 
 
 def _now() -> str:
@@ -44,12 +49,60 @@ def _safe(value: Any) -> Any:
     return repr(value)
 
 
+def _sensitive(name: Any) -> bool:
+    return bool(_secret_re.search(str(name)))
+
+
+def _redact_command(command: Any) -> Any:
+    if not isinstance(command, (list, tuple)):
+        return command
+    result = []
+    redact_next = False
+    for item in command:
+        text = str(item)
+        if redact_next:
+            result.append("<redacted>")
+            redact_next = False
+            continue
+        if text.startswith("-"):
+            flag = text.lstrip("-")
+            if "=" in flag:
+                name, value = flag.split("=", 1)
+                result.append(text[: len(text) - len(flag)] + name + "=" + ("<redacted>" if _sensitive(name) else value))
+            else:
+                result.append(text)
+                redact_next = _sensitive(flag)
+        else:
+            result.append(text)
+    return result
+
+
+def _redact_payload(value: Any, parent: str = "") -> Any:
+    if parent in {"command", "argv", "args"}:
+        return _redact_command(value)
+    if isinstance(value, dict):
+        event_name = value.get("name")
+        result = {}
+        for key, item in value.items():
+            key_text = str(key)
+            if key_text == "value" and event_name is not None and _sensitive(event_name):
+                result[key_text] = "<redacted>"
+            elif _sensitive(key_text):
+                result[key_text] = "<redacted>"
+            else:
+                result[key_text] = _redact_payload(item, key_text)
+        return result
+    if isinstance(value, (list, tuple)):
+        return [_redact_payload(item, parent) for item in value]
+    return value
+
+
 def _emit(event: str, **payload: Any) -> None:
     if not _enabled or not _event_path:
         return
     item = {"time": _now(), "pid": os.getpid(), "event": event, **{k: _safe(v) for k, v in payload.items()}}
     try:
-        line = json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n"
+        line = json.dumps(_redact_payload(item), ensure_ascii=False, separators=(",", ":")) + "\n"
         with _lock:
             os.makedirs(os.path.dirname(_event_path), exist_ok=True)
             with _ORIGINAL_OPEN(_event_path, "a", encoding="utf-8") as stream:

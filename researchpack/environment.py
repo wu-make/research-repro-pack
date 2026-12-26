@@ -37,7 +37,7 @@ def _gpu_info() -> dict[str, Any] | None:
     return {"available": True, "rows": [line.strip() for line in result["stdout"].splitlines() if line.strip()]}
 
 
-def collect_environment(project_root: Path, command: list[str], env: dict[str, str]) -> dict[str, Any]:
+def collect_environment(project_root: Path, command: list[str], env: dict[str, str], redact_patterns: tuple[str, ...] = ()) -> dict[str, Any]:
     return {
         "captured_at": utc_now(),
         "platform": {
@@ -54,7 +54,7 @@ def collect_environment(project_root: Path, command: list[str], env: dict[str, s
         "git": git_info(project_root),
         "packages": _package_managers(),
         "gpu": _gpu_info(),
-        "environment": redact_environment(dict(env)),
+        "environment": redact_environment(dict(env), redact_patterns),
         "environment_keys": sorted(env),
     }
 

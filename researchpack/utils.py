@@ -11,6 +11,68 @@ from typing import Any, Iterable
 
 
 SECRET_KEY_RE = re.compile(r"(pass(word)?|token|secret|api[_-]?key|private|credential|auth|cookie)", re.I)
+REDACTED = "<redacted>"
+
+
+def _sensitive_pattern(patterns: Iterable[str] = ()) -> re.Pattern[str]:
+    pieces = [SECRET_KEY_RE.pattern]
+    pieces.extend(re.escape(str(item)) for item in patterns if str(item).strip())
+    return re.compile("(?:" + "|".join(f"(?:{piece})" for piece in pieces) + ")", re.I)
+
+
+def is_sensitive_name(name: Any, patterns: Iterable[str] = ()) -> bool:
+    return bool(_sensitive_pattern(patterns).search(str(name)))
+
+
+def redact_value(name: Any, value: Any, patterns: Iterable[str] = ()) -> Any:
+    return REDACTED if is_sensitive_name(name, patterns) else value
+
+
+def redact_command(command: list[str] | tuple[str, ...], patterns: Iterable[str] = ()) -> list[str]:
+    """Redact values following sensitive CLI flags while preserving the command shape."""
+    result: list[str] = []
+    redact_next = False
+    for token in command:
+        text = str(token)
+        if redact_next:
+            result.append(REDACTED)
+            redact_next = False
+            continue
+        if text.startswith("-"):
+            flag = text.lstrip("-")
+            if "=" in flag:
+                name, value = flag.split("=", 1)
+                result.append(text[: len(text) - len(flag)] + name + "=" + (REDACTED if is_sensitive_name(name, patterns) else value))
+            else:
+                result.append(text)
+                if is_sensitive_name(flag, patterns):
+                    redact_next = True
+            continue
+        result.append(text)
+    return result
+
+
+def redact_event(event: Any, patterns: Iterable[str] = ()) -> Any:
+    """Recursively redact event payloads before they are persisted or exported."""
+    if isinstance(event, dict):
+        event_name = event.get("name")
+        return {
+            str(key): (
+                REDACTED
+                if str(key) == "value" and event_name is not None and is_sensitive_name(event_name, patterns)
+                else redact_command(value, patterns)
+                if str(key) in {"command", "argv", "args"} and isinstance(value, (list, tuple))
+                else redact_event(value, patterns)
+                if not is_sensitive_name(key, patterns)
+                else REDACTED
+            )
+            for key, value in event.items()
+        }
+    if isinstance(event, list):
+        return [redact_event(value, patterns) for value in event]
+    if isinstance(event, tuple):
+        return [redact_event(value, patterns) for value in event]
+    return event
 
 
 def utc_now() -> str:
@@ -36,7 +98,7 @@ def append_jsonl(path: Path, item: dict[str, Any]) -> None:
         stream.write(line)
 
 
-def parse_command_parameters(command: list[str]) -> list[dict[str, Any]]:
+def parse_command_parameters(command: list[str], patterns: Iterable[str] = ()) -> list[dict[str, Any]]:
     """Extract portable CLI flags without trying to interpret a language's grammar."""
     result: list[dict[str, Any]] = []
     index = 1 if command else 0
@@ -46,16 +108,16 @@ def parse_command_parameters(command: list[str]) -> list[dict[str, Any]]:
             body = token[2:]
             if "=" in body:
                 name, value = body.split("=", 1)
-                result.append({"event": "command_parameter", "name": name, "value": value, "source": "command"})
+                result.append({"event": "command_parameter", "name": name, "value": redact_value(name, value, patterns), "source": "command"})
             elif index + 1 < len(command) and not str(command[index + 1]).startswith("-"):
-                result.append({"event": "command_parameter", "name": body, "value": command[index + 1], "source": "command"})
+                result.append({"event": "command_parameter", "name": body, "value": redact_value(body, command[index + 1], patterns), "source": "command"})
                 index += 1
             else:
                 result.append({"event": "command_parameter", "name": body, "value": True, "source": "command"})
         elif token.startswith("-") and token != "-":
             body = token.lstrip("-")
             if index + 1 < len(command) and not str(command[index + 1]).startswith("-"):
-                result.append({"event": "command_parameter", "name": body, "value": command[index + 1], "source": "command"})
+                result.append({"event": "command_parameter", "name": body, "value": redact_value(body, command[index + 1], patterns), "source": "command"})
                 index += 1
             else:
                 result.append({"event": "command_parameter", "name": body, "value": True, "source": "command"})
@@ -79,13 +141,48 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     return events
 
 
-def redact_environment(environment: dict[str, str]) -> dict[str, str]:
+def redact_environment(environment: dict[str, str], patterns: Iterable[str] = ()) -> dict[str, str]:
     result: dict[str, str] = {}
     for key, value in environment.items():
-        if SECRET_KEY_RE.search(key):
-            result[key] = "<redacted>"
+        if is_sensitive_name(key, patterns):
+            result[key] = REDACTED
         else:
             result[key] = value
+    return result
+
+
+def sensitive_values(command: Iterable[str], environment: dict[str, str], patterns: Iterable[str] = ()) -> tuple[str, ...]:
+    """Collect known secret values so captured text can be scrubbed as well."""
+    values: set[str] = set()
+    redact_next = False
+    for token in command:
+        text = str(token)
+        if redact_next:
+            if len(text) >= 4:
+                values.add(text)
+            redact_next = False
+            continue
+        if text.startswith("-"):
+            flag = text.lstrip("-")
+            if "=" in flag:
+                name, value = flag.split("=", 1)
+                if is_sensitive_name(name, patterns) and len(value) >= 4:
+                    values.add(value)
+            elif is_sensitive_name(flag, patterns):
+                redact_next = True
+    for key, value in environment.items():
+        text = str(value)
+        if is_sensitive_name(key, patterns) and len(text) >= 4:
+            values.add(text)
+    return tuple(sorted(values, key=len, reverse=True))
+
+
+def redact_text(text: str, values: Iterable[str] = ()) -> str:
+    """Replace known secret values in captured text without changing other output."""
+    result = str(text)
+    for value in values:
+        if value:
+            result = result.replace(str(value), REDACTED)
     return result
 
 

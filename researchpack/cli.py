@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .config import config_value, load_project_config
 from .environment import collect_environment, collect_dependency_files
 from .dashboard import serve_dashboard
 from .exporter import export_run
@@ -31,14 +32,16 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--env", action="append", default=[], metavar="KEY=VALUE", help="给子进程增加环境变量，可重复使用")
     run.add_argument("--no-source", action="store_true", help="不生成项目源代码清单")
     run.add_argument("--include-data", action="store_true", help="导出时可用的数据复制选项，运行期间仍只记录哈希")
-    run.add_argument("--native-trace", action="store_true", help="Linux 上使用 strace 补充非 Python 文件访问记录")
-    run.add_argument("--max-hash-mb", type=int, default=1024, help="完整哈希的单文件上限，默认 1024 MB")
+    run.add_argument("--native-trace", action="store_true", default=None, help="Linux 上使用 strace 补充非 Python 文件访问记录")
+    run.add_argument("--max-hash-mb", type=int, default=None, help="完整哈希的单文件上限，默认 1024 MB")
+    run.add_argument("--timeout", type=float, default=None, help="实验最长运行秒数，超时后终止整个进程树")
+    run.add_argument("--redact-name", action="append", default=[], metavar="NAME", help="额外按名称脱敏的参数或环境变量，可重复使用")
     run.add_argument("command_args", nargs=argparse.REMAINDER, help="实验命令，放在 -- 之后")
 
     snapshot = commands.add_parser("snapshot", help="只扫描项目源代码和依赖文件，不运行实验")
     _common(snapshot)
     snapshot.add_argument("--out", default=None, help="JSON 输出路径，默认写入标准输出")
-    snapshot.add_argument("--max-hash-mb", type=int, default=1024)
+    snapshot.add_argument("--max-hash-mb", type=int, default=None)
 
     listing = commands.add_parser("list", help="列出已记录的运行")
     _common(listing)
@@ -67,8 +70,29 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _store(project: Path, value: str | None) -> Path:
-    return natural_path(value) if value else project / ".researchpack"
+def _configured_store(project: Path, value: str | None, config: dict) -> Path:
+    configured = value if value is not None else config_value(config, "store", None)
+    if not configured:
+        return project / ".researchpack"
+    candidate = Path(str(configured)).expanduser()
+    return natural_path(candidate if candidate.is_absolute() else project / candidate)
+
+
+def _configured_timeout(value, config: dict) -> float | None:
+    raw = value if value is not None else config_value(config, "timeout_seconds", None)
+    if raw in (None, "", 0, 0.0, "0"):
+        return None
+    timeout = float(raw)
+    if timeout <= 0:
+        raise ValueError("timeout_seconds 必须为正数，或设置为 0 关闭超时")
+    return timeout
+
+
+def _configured_redact_names(config: dict, cli_values: list[str]) -> tuple[str, ...]:
+    configured = config_value(config, "redact_names", []) or []
+    if isinstance(configured, str):
+        configured = [configured]
+    return tuple(str(item) for item in configured) + tuple(cli_values)
 
 
 def _parse_env(values: list[str]) -> dict[str, str]:
@@ -104,7 +128,8 @@ def main(argv: list[str] | None = None) -> int:
         project = natural_path(args.project)
         if not project.is_dir():
             raise FileNotFoundError(f"项目目录不存在 {project}")
-        store = _store(project, args.store)
+        project_config = load_project_config(project)
+        store = _configured_store(project, args.store, project_config)
         if args.command == "run":
             command = list(args.command_args)
             if command and command[0] == "--":
@@ -116,10 +141,12 @@ def main(argv: list[str] | None = None) -> int:
                 store_root=store,
                 command=tuple(command),
                 env_overrides=_parse_env(args.env),
-                include_source=not args.no_source,
-                include_data=args.include_data,
-                max_hash_bytes=max(1, args.max_hash_mb) * 1024 * 1024,
-                native_trace=args.native_trace,
+                include_source=bool(config_value(project_config, "include_source", True)) and not args.no_source,
+                include_data=bool(config_value(project_config, "include_data", False)) or bool(args.include_data),
+                max_hash_bytes=max(1, int(args.max_hash_mb if args.max_hash_mb is not None else config_value(project_config, "max_hash_mb", 1024))) * 1024 * 1024,
+                native_trace=bool(args.native_trace if args.native_trace is not None else config_value(project_config, "native_trace", False)),
+                timeout_seconds=_configured_timeout(args.timeout, project_config),
+                redact_patterns=_configured_redact_names(project_config, args.redact_name),
             )).run()
             run_dir = Path(result["run_dir"])
             write_report(run_dir)
@@ -131,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "snapshot":
             result = {
                 "project": str(project),
-                "source_inventory": source_inventory(project, max(1, args.max_hash_mb) * 1024 * 1024),
+                "source_inventory": source_inventory(project, max(1, int(args.max_hash_mb if args.max_hash_mb is not None else config_value(project_config, "max_hash_mb", 1024))) * 1024 * 1024),
                 "dependency_files": collect_dependency_files(project),
             }
             if args.out:
@@ -166,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
             path = project / "researchpack.toml"
             if path.exists() and not args.force:
                 raise FileExistsError(f"配置文件已存在 {path}，使用 --force 覆盖")
-            path.write_text("""# Research Repro Pack configuration\n# The CLI currently keeps defaults safe and local.\nproject_root = \".\"\nstore = \".researchpack\"\ninclude_source = true\ninclude_data = false\n""", encoding="utf-8")
+            path.write_text("""# Research Repro Pack project defaults\n[run]\nstore = \".researchpack\"\ninclude_source = true\ninclude_data = false\nnative_trace = false\nmax_hash_mb = 1024\n# Set to 0 to disable the timeout.\ntimeout_seconds = 0\n# Add project-specific names such as \"wandb_api_key\".\nredact_names = []\n""", encoding="utf-8")
             print(path)
             return 0
     except Exception as exc:
