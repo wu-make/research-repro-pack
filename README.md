@@ -20,10 +20,29 @@ This tool collects evidence around an existing command. It does not require a ho
 
 ## Quick start
 
-Install from a checkout with:
+Install the latest published release from PyPI with:
+
+```bash
+python -m pip install research-repro-pack
+```
+
+Verify the command is available:
+
+```bash
+researchpack --version
+```
+
+For a source checkout, install the local project with:
 
 ```bash
 python -m pip install .
+```
+
+The v0.2.0 source archive is also installable directly from GitHub when PyPI is
+unavailable:
+
+```bash
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.2.0.zip
 ```
 
 Then run an experiment through the wrapper:
