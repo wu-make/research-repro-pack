@@ -50,7 +50,7 @@ def _run_detail(path: Path) -> dict[str, Any]:
     return {
         "run": run,
         "environment": {
-            "python": environment.get("python"),
+            "python": environment.get("platform", {}).get("python"),
             "platform": environment.get("platform"),
             "git": environment.get("git"),
             "gpu": environment.get("gpu"),
