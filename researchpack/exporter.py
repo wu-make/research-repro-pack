@@ -112,7 +112,7 @@ def export_run(project_root: Path, run_dir: Path, output: Path, include_source: 
     output.mkdir(parents=True, exist_ok=True)
     run = read_json(run_dir / "run.json", {}) or {}
     config = read_json(run_dir / "run_config.json", {}) or {}
-    names = ("run.json", "run_config.json", "environment.json", "language_hooks.json", "source_inventory.json", "data_usage.json", "artifacts.json", "parameters.json", "metrics.json", "runtime_events.jsonl", "stdout.log", "stderr.log")
+    names = ("run.json", "run_config.json", "environment.json", "language_hooks.json", "researchpack_profile.R", "startup.m", "researchpack_log_file.m", "fopen.m", "source_inventory.json", "data_usage.json", "artifacts.json", "parameters.json", "metrics.json", "runtime_events.jsonl", "stdout.log", "stderr.log")
     for name in names:
         source = run_dir / name
         if source.exists() and source.is_file():

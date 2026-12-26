@@ -50,7 +50,7 @@ report.html           readable audit report
 stdout.log            captured standard output
 stderr.log            captured standard error
 runtime_events.jsonl  low-level runtime evidence
-language_hooks.json   R or MATLAB hook details when detected
+language_hooks.json   R or MATLAB hook details and inspectable hook source
 ```
 
 ## Common commands

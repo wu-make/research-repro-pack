@@ -53,6 +53,16 @@ class RuntimeCaptureTests(unittest.TestCase):
             self.assertTrue((output / "language_hooks.json").exists())
             self.assertIn("语言", (output / "report.html").read_text(encoding="utf-8"))
 
+    def test_export_keeps_generated_language_hook_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            store = Path(directory) / "store"
+            result = RunRecorder(RunConfig(root, store, ("Rscript", "analysis.R"))).run()
+            output = Path(directory) / "package"
+            export_run(root, Path(result["run_dir"]), output)
+            self.assertTrue((output / "researchpack_profile.R").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
