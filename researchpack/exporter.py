@@ -41,6 +41,7 @@ def _should_copy_data(path: Path) -> bool:
 def _copy_project_files(project_root: Path, destination: Path, include_data: bool, max_hash_bytes: int, max_total_bytes: int = 200 * 1024 * 1024) -> list[dict[str, Any]]:
     copied: list[dict[str, Any]] = []
     total_bytes = 0
+    destination.mkdir(parents=True, exist_ok=True)
     for directory, dirs, names in os.walk(project_root):
         dirs[:] = [item for item in dirs if item not in EXPORT_IGNORE_DIRS]
         for name in names:

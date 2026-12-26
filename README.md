@@ -20,6 +20,14 @@ This tool collects evidence around an existing command. It does not require a ho
 
 ## Quick start
 
+Install from a checkout with:
+
+```bash
+python -m pip install .
+```
+
+Then run an experiment through the wrapper:
+
 ```bash
 python -m researchpack run --project . -- python train.py --config configs/base.yaml
 ```
