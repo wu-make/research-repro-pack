@@ -8,7 +8,9 @@ flowchart LR
     accDescr: Research Repro Pack combines runtime events, environment information and source inventory into an audit report and shareable reproduction package.
     researchpack_run[researchpack run] --> child_process[child process]
     child_process --> runtime_hook[sitecustomize runtime hook]
+    child_process --> language_hooks[R and MATLAB runtime hooks]
     runtime_hook --> runtime_events[runtime_events.jsonl]
+    language_hooks --> runtime_events
     researchpack_run --> environment_snapshot[environment snapshot]
     researchpack_run --> source_inventory[source inventory]
     runtime_events --> data_usage[data usage and parameters]
@@ -16,12 +18,17 @@ flowchart LR
     source_inventory --> run_manifest
     data_usage --> run_manifest
     run_manifest --> html_report[HTML report]
+    run_manifest --> local_dashboard[local dashboard]
     run_manifest --> shareable_package[shareable package]
 ```
 
 ## Evidence boundaries
 
 Python file access is observed through the standard file APIs. Python subprocesses inherit the hook through `PYTHONPATH`. The tool does not pretend that a Python hook can see every native loader. When observation is incomplete, the report says so and keeps the command, environment and output evidence.
+
+R uses a temporary `R_PROFILE_USER` profile for common data APIs. MATLAB uses a temporary startup path and an `fopen` wrapper. These are best-effort runtime adapters, so `R --vanilla`, MATLAB startup settings, and native code can bypass them. Linux `strace` is an optional fallback for native commands.
+
+The dashboard reads the same run JSON files as the report and does not upload project content. It binds to localhost by default.
 
 Role labels such as `training_candidate` are path-based review hints. An experimenter can make the intended meaning explicit with `record_dataset` and `record_param`.
 

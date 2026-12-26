@@ -50,6 +50,8 @@ class RuntimeCaptureTests(unittest.TestCase):
             export_run(root, Path(result["run_dir"]), output)
             self.assertTrue((output / "source" / "script.py").exists())
             self.assertFalse((output / "source" / "private.csv").exists())
+            self.assertTrue((output / "language_hooks.json").exists())
+            self.assertIn("语言", (output / "report.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

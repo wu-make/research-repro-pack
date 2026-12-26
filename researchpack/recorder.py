@@ -6,14 +6,14 @@ import subprocess
 import sys
 import time
 import uuid
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from .environment import collect_dependency_files, collect_environment
 from .inventory import build_data_usage, source_inventory
+from .language_hooks import prepare_language_hooks
 from .models import RunConfig
-from .utils import append_jsonl, load_jsonl, natural_path, relative_or_absolute, sha256_file, utc_now, write_json
+from .utils import append_jsonl, load_jsonl, natural_path, parse_command_parameters, relative_or_absolute, sha256_file, utc_now, write_json
 
 
 class RunRecorder:
@@ -27,6 +27,7 @@ class RunRecorder:
         self.run_dir.mkdir(parents=True, exist_ok=False)
         self.started_at = utc_now()
         self.started_ns = time.time_ns()
+        self.language_hooks: dict[str, Any] = {"language": "unknown", "enabled": False, "files": [], "warnings": []}
 
     def _child_environment(self) -> dict[str, str]:
         env = dict(os.environ)
@@ -37,6 +38,18 @@ class RunRecorder:
         env["RESEARCHPACK_ENABLE_HOOK"] = "1"
         env["RESEARCHPACK_RUN_DIR"] = str(self.run_dir)
         env["RESEARCHPACK_PROJECT_ROOT"] = str(self.project_root)
+        language = self.language_hooks.get("language")
+        if language:
+            env["RESEARCHPACK_LANGUAGE"] = str(language)
+        if language == "r" and self.language_hooks.get("profile"):
+            original_profile = env.get("R_PROFILE_USER")
+            if original_profile and original_profile != str(self.language_hooks["profile"]):
+                env["RESEARCHPACK_ORIGINAL_R_PROFILE_USER"] = original_profile
+            env["R_PROFILE_USER"] = str(self.language_hooks["profile"])
+        elif language == "matlab":
+            hook_path = str(self.run_dir)
+            existing_matlab_path = env.get("MATLABPATH", "")
+            env["MATLABPATH"] = hook_path + (os.pathsep + existing_matlab_path if existing_matlab_path else "")
         return env
 
     def _write_streaming(self, stream, target: Path, console_stream) -> str:
@@ -95,6 +108,7 @@ class RunRecorder:
         if not self.config.command:
             raise ValueError("A command is required after --")
         command = list(self.config.command)
+        self.language_hooks = prepare_language_hooks(self.run_dir, command)
         env = self._child_environment()
         write_json(self.run_dir / "run_config.json", {
             "project_root": str(self.project_root),
@@ -105,9 +119,16 @@ class RunRecorder:
             "include_data": self.config.include_data,
             "max_hash_bytes": self.config.max_hash_bytes,
             "native_trace": self.config.native_trace,
+            "language_hooks": self.language_hooks,
         })
         environment = collect_environment(self.project_root, command, env)
         environment["dependency_files"] = collect_dependency_files(self.project_root)
+        environment["researchpack"] = {
+            "language": self.language_hooks.get("language"),
+            "language_hooks_enabled": bool(self.language_hooks.get("enabled")),
+            "native_trace_requested": self.config.native_trace,
+            "native_trace_available": bool(os.name != "nt" and shutil.which("strace")),
+        }
         write_json(self.run_dir / "environment.json", environment)
         if self.config.include_source:
             write_json(self.run_dir / "source_inventory.json", source_inventory(self.project_root, self.config.max_hash_bytes))
@@ -129,6 +150,14 @@ class RunRecorder:
                 errors="replace",
                 bufsize=1,
             )
+            append_jsonl(self.run_dir / "runtime_events.jsonl", {
+                "event": "process_start",
+                "time": utc_now(),
+                "pid": process.pid,
+                "command": command,
+                "language": self.language_hooks.get("language"),
+                "api": "researchpack",
+            })
             import threading
 
             stdout_text = ""
@@ -159,11 +188,11 @@ class RunRecorder:
             stderr_path.write_text(stderr_text, encoding="utf-8")
             returncode = None
         duration = time.perf_counter() - started
-        events = load_jsonl(self.run_dir / "runtime_events.jsonl")
+        events = [event for event in load_jsonl(self.run_dir / "runtime_events.jsonl") if not self._event_is_internal(event)]
         events.extend(self._native_trace_events())
         data_usage = build_data_usage(events, self.project_root, self.config.max_hash_bytes)
         artifacts = self._artifact_records(data_usage)
-        parameters = [event for event in events if event.get("event") in {"argparse", "explicit_param", "process_start"}]
+        parameters = parse_command_parameters(command) + [event for event in events if event.get("event") in {"argparse", "explicit_param", "process_start"}]
         metrics = [event for event in events if event.get("event") == "metric"]
         write_json(self.run_dir / "data_usage.json", data_usage)
         write_json(self.run_dir / "artifacts.json", artifacts)
@@ -190,10 +219,23 @@ class RunRecorder:
             "artifact_count": len(artifacts),
             "parameter_event_count": len(parameters),
             "metric_count": len(metrics),
+            "language": self.language_hooks.get("language"),
+            "language_hooks_enabled": bool(self.language_hooks.get("enabled")),
+            "native_trace_requested": self.config.native_trace,
+            "native_trace_available": bool(os.name != "nt" and shutil.which("strace")),
             "warnings": self._warnings(returncode, events, environment, data_usage),
         }
         write_json(self.run_dir / "run.json", result)
         return result
+
+    def _event_is_internal(self, event: dict[str, Any]) -> bool:
+        raw_path = event.get("path")
+        if not raw_path:
+            return False
+        try:
+            return Path(str(raw_path)).resolve().is_relative_to(self.run_dir.resolve())
+        except (OSError, ValueError):
+            return False
 
     def _native_trace_command(self, command: list[str]) -> list[str]:
         if not self.config.native_trace or os.name == "nt" or shutil.which("strace") is None:
@@ -229,8 +271,7 @@ class RunRecorder:
             return []
         return events
 
-    @staticmethod
-    def _warnings(returncode: int | None, events: list[dict[str, Any]], environment: dict[str, Any], data_usage: list[dict[str, Any]]) -> list[str]:
+    def _warnings(self, returncode: int | None, events: list[dict[str, Any]], environment: dict[str, Any], data_usage: list[dict[str, Any]]) -> list[str]:
         warnings: list[str] = []
         if returncode != 0:
             warnings.append("The command returned a non-zero exit code.")
@@ -242,4 +283,7 @@ class RunRecorder:
             warnings.append("A file with a secret-like name was observed. Values were not copied automatically.")
         if any(not item.get("inside_project") for item in data_usage if item.get("reads")):
             warnings.append("Some inputs were outside the project root. Their absolute paths are recorded, but they are not copied by default.")
+        warnings.extend(self.language_hooks.get("warnings", []))
+        if self.config.native_trace and not (os.name != "nt" and shutil.which("strace")):
+            warnings.append("Native tracing was requested, but strace is unavailable on this platform. Language hooks and command evidence were retained.")
         return warnings

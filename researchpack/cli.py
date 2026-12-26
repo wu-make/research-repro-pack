@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import __version__
 from .environment import collect_environment, collect_dependency_files
+from .dashboard import serve_dashboard
 from .exporter import export_run
 from .inventory import snapshot_files, source_inventory
 from .models import RunConfig
@@ -53,6 +54,12 @@ def _build_parser() -> argparse.ArgumentParser:
     report = commands.add_parser("report", help="重新生成某次运行的 HTML 审计报告")
     _common(report)
     report.add_argument("--run", required=True)
+
+    dashboard = commands.add_parser("dashboard", help="启动本地可视化审计 Dashboard")
+    _common(dashboard)
+    dashboard.add_argument("--host", default="127.0.0.1")
+    dashboard.add_argument("--port", type=int, default=8765)
+    dashboard.add_argument("--open", action="store_true", help="启动后自动打开默认浏览器")
 
     init = commands.add_parser("init", help="在项目中写入一个最小配置文件")
     _common(init)
@@ -151,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "report":
             path = write_report(_run_dir(store, args.run))
             print(path)
+            return 0
+        if args.command == "dashboard":
+            serve_dashboard(project, store, host=args.host, port=args.port, open_browser=args.open)
             return 0
         if args.command == "init":
             path = project / "researchpack.toml"

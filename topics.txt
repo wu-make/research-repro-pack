@@ -6,3 +6,7 @@ research-software
 machine-learning
 audit-trail
 experiment-management
+local-dashboard
+r-language
+matlab
+scientific-workflows

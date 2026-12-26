@@ -50,6 +50,7 @@ report.html           readable audit report
 stdout.log            captured standard output
 stderr.log            captured standard error
 runtime_events.jsonl  low-level runtime evidence
+language_hooks.json   R or MATLAB hook details when detected
 ```
 
 ## Common commands
@@ -67,6 +68,9 @@ python -m researchpack run --project . --native-trace -- Rscript analysis.R
 # See recorded runs
 python -m researchpack list --project ./my-project
 
+# Open the local dashboard at http://127.0.0.1:8765
+python -m researchpack dashboard --project ./my-project
+
 # Export a shareable package. Data and model files are omitted by default.
 python -m researchpack export --project ./my-project --run RUN_ID --out ./repro_package
 
@@ -80,6 +84,21 @@ python -m researchpack snapshot --project ./my-project --out snapshot.json
 ## What is detected automatically
 
 For Python processes, the runtime hook observes file openings, subprocess commands, `argparse` results, and files written during the run. It also records the Python executable, `pip freeze`, optional Conda export, Git commit and dirty state, GPU information when `nvidia-smi` is available, and dependency files such as `pyproject.toml` or `requirements.txt`.
+
+R commands receive a temporary `R_PROFILE_USER` profile that records common `read.csv`, `read.delim`, `readRDS`, `load`, `source`, `write.csv`, and `saveRDS` calls. MATLAB commands receive a temporary startup path and an `fopen` wrapper. Both hooks write JSONL evidence inside the run directory and never change the project source. The manifest records when a runtime bypasses its hook, such as `R --vanilla` or a MATLAB invocation that skips startup files.
+
+For shell and other native commands, the command, process start, standard output, generated files, and environment remain available. On Linux, `--native-trace` adds `strace` file-open evidence when `strace` is installed. If it is unavailable, the run stays valid and includes a warning explaining the limitation.
+
+## Local dashboard
+
+The dashboard is a dependency-free local web view over `.researchpack/runs/`. It shows run status, language, timing, data candidates, observed inputs, artifacts, warnings, and links to each HTML report. It binds to `127.0.0.1` by default and reads the existing JSON evidence without uploading it anywhere.
+
+```bash
+python -m researchpack dashboard --project ./my-project --port 8765
+python -m researchpack dashboard --project ./my-project --open
+```
+
+The server is intentionally simple. Stop it with `Ctrl+C`. Use `--host 0.0.0.0` only on a trusted network because the dashboard exposes local project metadata.
 
 Paths containing `train`, `val`, `test`, `dataset`, `config`, `checkpoint`, `weights`, or `model` receive a role hint. These are review hints based on names. They are deliberately labelled as candidates instead of being presented as ground truth.
 
@@ -118,7 +137,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The current release is an alpha focused on dependable local capture and transparent reports. The next natural extensions are optional adapters for R, MATLAB and container runtimes, a browser dashboard, and stronger dataset-specific metadata readers.
+The current release is an alpha focused on dependable local capture, transparent reports, a local dashboard, and best-effort R, MATLAB, shell, and native command evidence. Native runtime coverage remains observational. Review warnings before treating a run as fully reproducible.
 
 ## Topics
 

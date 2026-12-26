@@ -36,6 +36,33 @@ def append_jsonl(path: Path, item: dict[str, Any]) -> None:
         stream.write(line)
 
 
+def parse_command_parameters(command: list[str]) -> list[dict[str, Any]]:
+    """Extract portable CLI flags without trying to interpret a language's grammar."""
+    result: list[dict[str, Any]] = []
+    index = 1 if command else 0
+    while index < len(command):
+        token = str(command[index])
+        if token.startswith("--") and len(token) > 2:
+            body = token[2:]
+            if "=" in body:
+                name, value = body.split("=", 1)
+                result.append({"event": "command_parameter", "name": name, "value": value, "source": "command"})
+            elif index + 1 < len(command) and not str(command[index + 1]).startswith("-"):
+                result.append({"event": "command_parameter", "name": body, "value": command[index + 1], "source": "command"})
+                index += 1
+            else:
+                result.append({"event": "command_parameter", "name": body, "value": True, "source": "command"})
+        elif token.startswith("-") and token != "-":
+            body = token.lstrip("-")
+            if index + 1 < len(command) and not str(command[index + 1]).startswith("-"):
+                result.append({"event": "command_parameter", "name": body, "value": command[index + 1], "source": "command"})
+                index += 1
+            else:
+                result.append({"event": "command_parameter", "name": body, "value": True, "source": "command"})
+        index += 1
+    return result
+
+
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     try:

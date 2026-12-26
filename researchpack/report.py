@@ -65,6 +65,9 @@ th { width: 220px; color: #52647c; } .scroll { overflow: auto; }
 </main></body></html>"""
     summary = _table([
         ("命令", " ".join(run.get("command", []))),
+        ("语言", run.get("language")),
+        ("语言钩子", run.get("language_hooks_enabled")),
+        ("原生追踪", f"请求={run.get('native_trace_requested')}, 可用={run.get('native_trace_available')}"),
         ("项目目录", run.get("project_root")),
         ("开始时间", run.get("started_at")),
         ("结束时间", run.get("finished_at")),
