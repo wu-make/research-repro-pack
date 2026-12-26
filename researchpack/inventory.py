@@ -174,11 +174,12 @@ def build_data_usage(events: list[dict[str, Any]], root: Path, max_hash_bytes: i
         path = Path(str(item["path"]))
         if not path.is_absolute():
             path = (root / path).resolve()
+        is_artifact = item.get("event") == "explicit_artifact"
         output.append({
             "path": relative_or_absolute(path, root),
             "inside_project": path.is_relative_to(root.resolve()) if hasattr(path, "is_relative_to") else str(path).startswith(str(root.resolve())),
-            "reads": True,
-            "writes": False,
+            "reads": not is_artifact,
+            "writes": is_artifact,
             "access_count": 1,
             "role_hint": item.get("role") or item.get("kind") or "explicit",
             "explicit": True,

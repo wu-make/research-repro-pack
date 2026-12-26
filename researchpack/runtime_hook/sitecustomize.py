@@ -83,6 +83,12 @@ def _record_file(path: Any, mode: Any, api: str) -> None:
     if value is None or value == _event_path:
         return
     mode_text = _access_mode(mode)
+    if isinstance(mode, int):
+        reads = not bool(mode & (os.O_WRONLY | os.O_RDWR))
+        writes = bool(mode & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND))
+    else:
+        reads = "r" in mode_text or "+" in mode_text
+        writes = any(flag in mode_text for flag in ("w", "a", "x", "+"))
     # Walking frames avoids traceback.format_stack(), which reads source files
     # and would recursively trigger this same open hook.
     frame = sys._getframe(2)
@@ -97,8 +103,8 @@ def _record_file(path: Any, mode: Any, api: str) -> None:
         path=os.path.abspath(value),
         mode=mode_text,
         api=api,
-        reads=("r" in mode_text or "+" in mode_text),
-        writes=any(flag in mode_text for flag in ("w", "a", "x", "+")),
+        reads=reads,
+        writes=writes,
         stack=" <- ".join(stack_parts),
     )
 
@@ -118,7 +124,7 @@ def _io_open(*args: Any, **kwargs: Any):
 
 
 def _os_open(path: Any, flags: int, *args: Any, **kwargs: Any):
-    _record_file(path, str(flags), "os.open")
+    _record_file(path, flags, "os.open")
     return _ORIGINAL_OS_OPEN(path, flags, *args, **kwargs)
 
 

@@ -189,7 +189,7 @@ class RunRecorder:
             returncode = None
         duration = time.perf_counter() - started
         events = [event for event in load_jsonl(self.run_dir / "runtime_events.jsonl") if not self._event_is_internal(event)]
-        events.extend(self._native_trace_events())
+        events.extend(event for event in self._native_trace_events() if not self._event_is_internal(event))
         data_usage = build_data_usage(events, self.project_root, self.config.max_hash_bytes)
         artifacts = self._artifact_records(data_usage)
         parameters = parse_command_parameters(command) + [event for event in events if event.get("event") in {"argparse", "explicit_param", "process_start"}]
