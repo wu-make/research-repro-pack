@@ -1,0 +1,117 @@
+# Research Repro Pack
+
+**Capture what actually ran. Keep the evidence.**
+
+Research Repro Pack is a small, local-first command-line tool for turning one experiment run into an auditable reproduction package. It records the command, Python and package environment, Git state, files actually opened by the process, command-line parameters, generated artifacts, and hashes that let a collaborator check whether the inputs match.
+
+It is designed for ordinary research repositories, including projects that were never written with an experiment tracker in mind.
+
+## Why this exists
+
+After a project has grown, a README and a final figure rarely answer the questions that matter most:
+
+- Which dataset and configuration did this result use?
+- Was the working tree already modified?
+- Which checkpoint or weights file was opened at runtime?
+- What command and arguments produced the artifact?
+- Can another person check that the inputs are the same?
+
+This tool collects evidence around an existing command. It does not require a hosted service, a database account, or a rewrite of the training code.
+
+## Quick start
+
+```bash
+python -m researchpack run --project . -- python train.py --config configs/base.yaml
+```
+
+On Windows PowerShell the command is the same:
+
+```powershell
+python -m researchpack run --project . -- python train.py --config configs/base.yaml
+```
+
+The result is stored under `.researchpack/runs/<run-id>/` and includes:
+
+```text
+run.json              status, command, timing and warnings
+environment.json      Python, packages, Git, hardware and dependency files
+data_usage.json       files observed during execution and role hints
+parameters.json       argparse and explicit parameter events
+artifacts.json        files created or changed around the run
+report.html           readable audit report
+stdout.log            captured standard output
+stderr.log            captured standard error
+runtime_events.jsonl  low-level runtime evidence
+```
+
+## Common commands
+
+```bash
+# Run and record an experiment
+python -m researchpack run --project ./my-project -- python train.py --epochs 20
+
+# Add an environment variable without exposing its value in the manifest
+python -m researchpack run --project . --env CUDA_VISIBLE_DEVICES=0 -- python train.py
+
+# On Linux, add strace evidence for a non-Python command when strace is installed
+python -m researchpack run --project . --native-trace -- Rscript analysis.R
+
+# See recorded runs
+python -m researchpack list --project ./my-project
+
+# Export a shareable package. Data and model files are omitted by default.
+python -m researchpack export --project ./my-project --run RUN_ID --out ./repro_package
+
+# Export source and data files explicitly when policy allows it
+python -m researchpack export --project ./my-project --run RUN_ID --out ./repro_package --include-data --zip
+
+# Scan source and dependency files without running anything
+python -m researchpack snapshot --project ./my-project --out snapshot.json
+```
+
+## What is detected automatically
+
+For Python processes, the runtime hook observes file openings, subprocess commands, `argparse` results, and files written during the run. It also records the Python executable, `pip freeze`, optional Conda export, Git commit and dirty state, GPU information when `nvidia-smi` is available, and dependency files such as `pyproject.toml` or `requirements.txt`.
+
+Paths containing `train`, `val`, `test`, `dataset`, `config`, `checkpoint`, `weights`, or `model` receive a role hint. These are review hints based on names. They are deliberately labelled as candidates instead of being presented as ground truth.
+
+Native programs and custom loaders may not pass through Python's file APIs. For those cases, the manifest records the command and known outputs, while the report warns that file observation is incomplete.
+
+## Optional explicit records
+
+Code that can be edited may add precise records without coupling itself to a tracking server:
+
+```python
+from researchpack import record_dataset, record_metric, record_param
+
+record_dataset("data/train", role="training", split="train")
+record_param("seed", 42)
+record_metric("val_f1", 0.91, step=20, split="validation")
+```
+
+These calls are no-ops when the script is run normally outside Research Repro Pack.
+
+## Safety and privacy
+
+- Processing is local by default.
+- Secret-like environment variables are redacted in the manifest.
+- Source is copied into an export package only when requested by the export command.
+- Data and model files are not copied by default.
+- File hashes and absolute paths can still reveal sensitive information. Review `report.html` and the JSON files before sharing.
+- A package is evidence for reproduction. It does not prove that an experiment is scientifically valid or that every native loader was observed.
+
+## Test with the included suite
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The test suite uses temporary projects and does not write into a user's research repository.
+
+## Project status
+
+The current release is an alpha focused on dependable local capture and transparent reports. The next natural extensions are optional adapters for R, MATLAB and container runtimes, a browser dashboard, and stronger dataset-specific metadata readers.
+
+## Topics
+
+`reproducible-research` · `experiment-tracking` · `data-provenance` · `scientific-computing` · `research-software` · `machine-learning` · `audit-trail` · `experiment-management`

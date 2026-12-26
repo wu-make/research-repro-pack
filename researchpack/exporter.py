@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import os
+import shutil
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from .inventory import DATA_SUFFIXES, IGNORE_DIRS, SOURCE_SUFFIXES
+from .report import write_report
+from .utils import read_json, sha256_file, utc_now, write_json
+
+
+EXPORT_IGNORE_DIRS = IGNORE_DIRS | {
+    ".codex", ".codex_tmp", ".opencode", ".swarm", ".tmp", "tmp", "outputs", "actual-output",
+    "results", "runs", "logs", "checkpoints", "weights", "models", "datasets", "data",
+}
+SOURCE_CODE_SUFFIXES = SOURCE_SUFFIXES - {".json", ".txt", ".ipynb"}
+
+
+def _should_copy_source(path: Path) -> bool:
+    name = path.name.lower()
+    suffix = path.suffix.lower()
+    if path.name in {"Dockerfile", "Makefile", "Justfile", "LICENSE"}:
+        return True
+    if suffix in SOURCE_CODE_SUFFIXES:
+        return True
+    if suffix == ".ipynb":
+        return path.stat().st_size <= 1 * 1024 * 1024
+    if suffix == ".txt":
+        return name.startswith("requirements") or name in {"readme.txt", "license.txt"}
+    if suffix == ".json":
+        return any(token in name for token in ("config", "setting", "param", "manifest", "package", "pyproject", "tsconfig"))
+    return False
+
+
+def _should_copy_data(path: Path) -> bool:
+    return path.suffix.lower() in DATA_SUFFIXES
+
+
+def _copy_project_files(project_root: Path, destination: Path, include_data: bool, max_hash_bytes: int, max_total_bytes: int = 200 * 1024 * 1024) -> list[dict[str, Any]]:
+    copied: list[dict[str, Any]] = []
+    total_bytes = 0
+    for directory, dirs, names in os.walk(project_root):
+        dirs[:] = [item for item in dirs if item not in EXPORT_IGNORE_DIRS]
+        for name in names:
+            source = Path(directory) / name
+            if not (_should_copy_source(source) or (include_data and _should_copy_data(source))):
+                continue
+            try:
+                relative = source.relative_to(project_root)
+                target = destination / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                file_size = source.stat().st_size
+                if file_size > 25 * 1024 * 1024 and not include_data:
+                    continue
+                if total_bytes + file_size > max_total_bytes:
+                    continue
+                shutil.copy2(source, target)
+                digest, mode, size = sha256_file(target, max_hash_bytes)
+                total_bytes += file_size
+                copied.append({"path": relative.as_posix(), "size": size, "sha256": digest, "hash_mode": mode})
+            except OSError:
+                continue
+    return sorted(copied, key=lambda item: item["path"].lower())
+
+
+def _quote_posix(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def _quote_powershell(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _reproduce_scripts(output: Path, command: list[str]) -> None:
+    command_text = " ".join(_quote_posix(item) for item in command)
+    ps_command = " ".join(_quote_powershell(item) for item in command)
+    (output / "reproduce.sh").write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\ncd \"$(dirname \"$0\")/source\"\n" + command_text + "\n",
+        encoding="utf-8",
+    )
+    (output / "reproduce.ps1").write_text(
+        "$ErrorActionPreference = 'Stop'\nSet-Location (Join-Path $PSScriptRoot 'source')\n" + ps_command + "\n",
+        encoding="utf-8",
+    )
+
+
+def _portable_command(command: list[str], project_root: Path) -> list[str]:
+    """Replace absolute paths inside the project with paths relative to source/."""
+    result: list[str] = []
+    root = project_root.resolve()
+    for value in command:
+        try:
+            candidate = Path(value)
+            if candidate.is_absolute() and candidate.resolve().is_relative_to(root):
+                result.append(candidate.resolve().relative_to(root).as_posix())
+                continue
+        except (OSError, ValueError):
+            pass
+        result.append(value)
+    return result
+
+
+def export_run(project_root: Path, run_dir: Path, output: Path, include_source: bool = True, include_data: bool = False, as_zip: bool = False) -> Path:
+    if output.exists():
+        if output.is_file():
+            output.unlink()
+        else:
+            shutil.rmtree(output)
+    output.mkdir(parents=True, exist_ok=True)
+    run = read_json(run_dir / "run.json", {}) or {}
+    config = read_json(run_dir / "run_config.json", {}) or {}
+    names = ("run.json", "run_config.json", "environment.json", "source_inventory.json", "data_usage.json", "artifacts.json", "parameters.json", "metrics.json", "runtime_events.jsonl", "stdout.log", "stderr.log")
+    for name in names:
+        source = run_dir / name
+        if source.exists() and source.is_file():
+            shutil.copy2(source, output / name)
+    report = write_report(run_dir)
+    shutil.copy2(report, output / "report.html")
+    copied = _copy_project_files(project_root, output / "source", include_data, int(config.get("max_hash_bytes", 1_073_741_824))) if include_source else []
+    write_json(output / "source_manifest.json", {"copied_at": utc_now(), "include_source": include_source, "include_data": include_data, "max_default_source_bytes": 200 * 1024 * 1024, "files": copied})
+    portable_command = _portable_command(list(run.get("command", [])), project_root)
+    _reproduce_scripts(output, portable_command)
+    environment = read_json(output / "environment.json", {}) or {}
+    readme = f"""# Reproduction package
+
+This package was generated by Research Repro Pack.
+
+## Run
+
+- Status: `{run.get('status')}`
+- Command: `{' '.join(portable_command)}`
+- Original project: `{run.get('project_root')}`
+- Git commit: `{environment.get('git', {}).get('commit')}`
+
+## Files
+
+- `report.html` contains the human-readable audit report.
+- `data_usage.json` lists files observed during execution.
+- `environment.json` records the interpreter, packages, Git state and hardware snapshot.
+- `source/` contains a source/configuration snapshot. Large data and model files are omitted unless explicitly requested.
+- `reproduce.ps1` and `reproduce.sh` contain the captured command.
+
+The data file hashes are evidence of what was used. Restore matching data files before running the reproduction script. Review `report.html` and the warnings before treating the result as reproducible.
+"""
+    (output / "README.md").write_text(readme, encoding="utf-8")
+    if as_zip:
+        archive = output.with_suffix(".zip")
+        if archive.exists():
+            archive.unlink()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            for path in output.rglob("*"):
+                if path.is_file():
+                    zf.write(path, path.relative_to(output).as_posix())
+        return archive
+    return output

@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+
+SECRET_KEY_RE = re.compile(r"(pass(word)?|token|secret|api[_-]?key|private|credential|auth|cookie)", re.I)
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def read_json(path: Path, default: Any = None) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return default
+
+
+def append_jsonl(path: Path, item: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n"
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(line)
+
+
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    try:
+        with path.open("r", encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    value = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(value, dict):
+                    events.append(value)
+    except OSError:
+        pass
+    return events
+
+
+def redact_environment(environment: dict[str, str]) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for key, value in environment.items():
+        if SECRET_KEY_RE.search(key):
+            result[key] = "<redacted>"
+        else:
+            result[key] = value
+    return result
+
+
+def run_capture(command: list[str], cwd: Path, env: dict[str, str] | None = None, timeout: int | None = None) -> dict[str, Any]:
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+        return {"returncode": completed.returncode, "stdout": completed.stdout, "stderr": completed.stderr, "timed_out": False}
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "returncode": None,
+            "stdout": (exc.stdout or b"").decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or ""),
+            "stderr": (exc.stderr or b"").decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or ""),
+            "timed_out": True,
+        }
+    except OSError as exc:
+        return {"returncode": None, "stdout": "", "stderr": str(exc), "timed_out": False}
+
+
+def sha256_file(path: Path, max_bytes: int = 1_073_741_824) -> tuple[str | None, str, int]:
+    """Return hash, hash mode, and byte count without loading a file in memory."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return None, "unavailable", 0
+    try:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            if size <= max_bytes:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                return digest.hexdigest(), "full", size
+            first = stream.read(4 * 1024 * 1024)
+            stream.seek(max(0, size - 4 * 1024 * 1024))
+            last = stream.read(4 * 1024 * 1024)
+            digest.update(first)
+            digest.update(last)
+            digest.update(str(size).encode())
+            return digest.hexdigest(), "partial_first_last_size", size
+    except OSError:
+        return None, "unavailable", size
+
+
+def relative_or_absolute(path: Path, root: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return str(path.resolve())
+
+
+def is_secret_name(path: Path) -> bool:
+    return bool(SECRET_KEY_RE.search(path.name))
+
+
+def git_info(root: Path) -> dict[str, Any]:
+    result: dict[str, Any] = {"is_repository": False, "root": None, "commit": None, "branch": None, "dirty": None}
+    top = run_capture(["git", "rev-parse", "--show-toplevel"], root)
+    if top.get("returncode") != 0:
+        return result
+    result["is_repository"] = True
+    result["root"] = top["stdout"].strip()
+    for key, command in (
+        ("commit", ["git", "rev-parse", "HEAD"]),
+        ("branch", ["git", "branch", "--show-current"]),
+    ):
+        value = run_capture(command, root)
+        result[key] = value["stdout"].strip() or None
+    status = run_capture(["git", "status", "--porcelain"], root)
+    result["dirty"] = bool(status["stdout"].strip()) if status.get("returncode") == 0 else None
+    return result
+
+
+def natural_path(path: str | os.PathLike[str]) -> Path:
+    return Path(path).expanduser().resolve()
+
+
+def iter_text_files(root: Path, ignore_dirs: Iterable[str] | None = None) -> Iterable[Path]:
+    ignored = set(ignore_dirs or ())
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = [item for item in dirs if item not in ignored]
+        for name in files:
+            path = Path(directory) / name
+            if path.suffix.lower() in {".py", ".pyi", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cpp", ".hpp", ".m", ".r", ".jl", ".go", ".rs", ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".md", ".txt", ".sh", ".bat", ".ps1", ".ipynb", ".env.example"}:
+                yield path

@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from researchpack.exporter import export_run
+from researchpack.models import RunConfig
+from researchpack.recorder import RunRecorder
+
+
+class RuntimeCaptureTests(unittest.TestCase):
+    def test_captures_actual_input_parameter_and_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            (root / "data").mkdir()
+            (root / "data" / "train.csv").write_text("x,y\n1,2\n", encoding="utf-8")
+            (root / "train.py").write_text(
+                "import argparse, csv\n"
+                "from pathlib import Path\n"
+                "p=argparse.ArgumentParser(); p.add_argument('--epochs', type=int); a=p.parse_args()\n"
+                "with open('data/train.csv', newline='') as f: rows=list(csv.DictReader(f))\n"
+                "Path('results.txt').write_text(str(a.epochs) + ':' + str(len(rows)))\n",
+                encoding="utf-8",
+            )
+            store = Path(directory) / "store"
+            result = RunRecorder(RunConfig(root, store, (sys.executable, "train.py", "--epochs", "3"))).run()
+            self.assertEqual(result["status"], "succeeded")
+            usage = json.loads((Path(result["run_dir"]) / "data_usage.json").read_text(encoding="utf-8"))
+            paths = {item["path"] for item in usage}
+            self.assertIn("data/train.csv", paths)
+            self.assertTrue(any(item.get("role_hint") == "training_candidate" for item in usage))
+            parameters = json.loads((Path(result["run_dir"]) / "parameters.json").read_text(encoding="utf-8"))
+            self.assertTrue(any(item.get("event") == "argparse" for item in parameters))
+            artifacts = json.loads((Path(result["run_dir"]) / "artifacts.json").read_text(encoding="utf-8"))
+            self.assertTrue(any(item["path"] == "results.txt" for item in artifacts))
+
+    def test_export_does_not_copy_data_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            (root / "script.py").write_text("print('ok')\n", encoding="utf-8")
+            (root / "private.csv").write_text("secret\n", encoding="utf-8")
+            store = Path(directory) / "store"
+            result = RunRecorder(RunConfig(root, store, (sys.executable, "script.py"))).run()
+            output = Path(directory) / "package"
+            export_run(root, Path(result["run_dir"]), output)
+            self.assertTrue((output / "source" / "script.py").exists())
+            self.assertFalse((output / "source" / "private.csv").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

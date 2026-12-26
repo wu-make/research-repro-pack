@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+from .environment import collect_environment, collect_dependency_files
+from .exporter import export_run
+from .inventory import snapshot_files, source_inventory
+from .models import RunConfig
+from .recorder import RunRecorder
+from .report import write_report
+from .utils import natural_path, read_json, write_json
+
+
+def _common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--project", default=".", help="科研项目根目录，默认为当前目录")
+    parser.add_argument("--store", default=None, help="运行记录目录，默认是项目下的 .researchpack")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="researchpack", description="Capture actual experiment inputs, environments, parameters, and artifacts.")
+    parser.add_argument("--version", action="version", version=__version__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    run = commands.add_parser("run", help="在审计包装器中运行一条实验命令")
+    _common(run)
+    run.add_argument("--env", action="append", default=[], metavar="KEY=VALUE", help="给子进程增加环境变量，可重复使用")
+    run.add_argument("--no-source", action="store_true", help="不生成项目源代码清单")
+    run.add_argument("--include-data", action="store_true", help="导出时可用的数据复制选项，运行期间仍只记录哈希")
+    run.add_argument("--native-trace", action="store_true", help="Linux 上使用 strace 补充非 Python 文件访问记录")
+    run.add_argument("--max-hash-mb", type=int, default=1024, help="完整哈希的单文件上限，默认 1024 MB")
+    run.add_argument("command_args", nargs=argparse.REMAINDER, help="实验命令，放在 -- 之后")
+
+    snapshot = commands.add_parser("snapshot", help="只扫描项目源代码和依赖文件，不运行实验")
+    _common(snapshot)
+    snapshot.add_argument("--out", default=None, help="JSON 输出路径，默认写入标准输出")
+    snapshot.add_argument("--max-hash-mb", type=int, default=1024)
+
+    listing = commands.add_parser("list", help="列出已记录的运行")
+    _common(listing)
+
+    export = commands.add_parser("export", help="把某次运行整理成可分享复现包")
+    _common(export)
+    export.add_argument("--run", required=True, help="运行 ID，或直接传入 run 目录路径")
+    export.add_argument("--out", required=True, help="输出目录路径")
+    export.add_argument("--no-source", action="store_true")
+    export.add_argument("--include-data", action="store_true", help="复制可识别的数据文件，默认不复制隐私或大文件")
+    export.add_argument("--zip", action="store_true", help="额外生成 zip 文件")
+
+    report = commands.add_parser("report", help="重新生成某次运行的 HTML 审计报告")
+    _common(report)
+    report.add_argument("--run", required=True)
+
+    init = commands.add_parser("init", help="在项目中写入一个最小配置文件")
+    _common(init)
+    init.add_argument("--force", action="store_true")
+    return parser
+
+
+def _store(project: Path, value: str | None) -> Path:
+    return natural_path(value) if value else project / ".researchpack"
+
+
+def _parse_env(values: list[str]) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for value in values:
+        if "=" not in value:
+            raise ValueError(f"环境变量格式应为 KEY=VALUE，而不是 {value!r}")
+        key, item = value.split("=", 1)
+        if not key:
+            raise ValueError("环境变量名不能为空")
+        result[key] = item
+    return result
+
+
+def _run_dir(store: Path, value: str) -> Path:
+    supplied = natural_path(value)
+    if supplied.is_dir() and (supplied / "run.json").exists():
+        return supplied
+    candidate = store / "runs" / value
+    if not (candidate / "run.json").exists():
+        raise FileNotFoundError(f"找不到运行记录 {value}")
+    return candidate
+
+
+def _print_json(value) -> None:
+    print(json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    try:
+        project = natural_path(args.project)
+        if not project.is_dir():
+            raise FileNotFoundError(f"项目目录不存在 {project}")
+        store = _store(project, args.store)
+        if args.command == "run":
+            command = list(args.command_args)
+            if command and command[0] == "--":
+                command = command[1:]
+            if not command:
+                raise ValueError("请在命令前加 --，例如 researchpack run -- python train.py")
+            result = RunRecorder(RunConfig(
+                project_root=project,
+                store_root=store,
+                command=tuple(command),
+                env_overrides=_parse_env(args.env),
+                include_source=not args.no_source,
+                include_data=args.include_data,
+                max_hash_bytes=max(1, args.max_hash_mb) * 1024 * 1024,
+                native_trace=args.native_trace,
+            )).run()
+            run_dir = Path(result["run_dir"])
+            write_report(run_dir)
+            print(f"run_id: {result['run_id']}")
+            print(f"status: {result['status']}")
+            print(f"run_dir: {run_dir}")
+            print(f"report: {run_dir / 'report.html'}")
+            return 0 if result["status"] == "succeeded" else int(result.get("returncode") or 1)
+        if args.command == "snapshot":
+            result = {
+                "project": str(project),
+                "source_inventory": source_inventory(project, max(1, args.max_hash_mb) * 1024 * 1024),
+                "dependency_files": collect_dependency_files(project),
+            }
+            if args.out:
+                write_json(natural_path(args.out), result)
+                print(natural_path(args.out))
+            else:
+                _print_json(result)
+            return 0
+        if args.command == "list":
+            runs_root = store / "runs"
+            rows = []
+            if runs_root.exists():
+                for path in sorted(runs_root.iterdir(), reverse=True):
+                    if path.is_dir():
+                        run = read_json(path / "run.json", {}) or {}
+                        if run:
+                            rows.append({"run_id": run.get("run_id"), "status": run.get("status"), "started_at": run.get("started_at"), "command": run.get("command")})
+            _print_json(rows)
+            return 0
+        if args.command == "export":
+            result = export_run(project, _run_dir(store, args.run), natural_path(args.out), include_source=not args.no_source, include_data=args.include_data, as_zip=args.zip)
+            print(result)
+            return 0
+        if args.command == "report":
+            path = write_report(_run_dir(store, args.run))
+            print(path)
+            return 0
+        if args.command == "init":
+            path = project / "researchpack.toml"
+            if path.exists() and not args.force:
+                raise FileExistsError(f"配置文件已存在 {path}，使用 --force 覆盖")
+            path.write_text("""# Research Repro Pack configuration\n# The CLI currently keeps defaults safe and local.\nproject_root = \".\"\nstore = \".researchpack\"\ninclude_source = true\ninclude_data = false\n""", encoding="utf-8")
+            print(path)
+            return 0
+    except Exception as exc:
+        print(f"researchpack: {exc}", file=sys.stderr)
+        return 2
+    return 2
