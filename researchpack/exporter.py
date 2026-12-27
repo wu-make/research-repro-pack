@@ -40,17 +40,36 @@ def _should_copy_data(path: Path) -> bool:
     return path.suffix.lower() in DATA_SUFFIXES
 
 
-def _copy_project_files(project_root: Path, destination: Path, include_data: bool, max_hash_bytes: int, max_total_bytes: int = 200 * 1024 * 1024) -> list[dict[str, Any]]:
+def _copy_project_files(
+    project_root: Path,
+    destination: Path,
+    include_data: bool,
+    max_hash_bytes: int,
+    max_total_bytes: int = 200 * 1024 * 1024,
+    excluded_path: Path | None = None,
+) -> list[dict[str, Any]]:
     copied: list[dict[str, Any]] = []
     total_bytes = 0
     destination.mkdir(parents=True, exist_ok=True)
     ignored_dirs = EXPORT_IGNORE_DIRS - EXPORT_DATA_DIRS if include_data else EXPORT_IGNORE_DIRS
+    excluded = excluded_path.resolve() if excluded_path is not None else None
+
+    def contains_excluded(path: Path) -> bool:
+        if excluded is None:
+            return False
+        try:
+            return excluded == path.resolve() or excluded.is_relative_to(path.resolve())
+        except (OSError, ValueError):
+            return False
+
     for directory, dirs, names in os.walk(project_root, followlinks=False):
         current = Path(directory)
         dirs[:] = [
             item
             for item in dirs
-            if item not in ignored_dirs and not (current / item).is_symlink()
+            if item not in ignored_dirs
+            and not (current / item).is_symlink()
+            and not contains_excluded(current / item)
         ]
         for name in names:
             source = Path(directory) / name
@@ -114,6 +133,11 @@ def _portable_command(command: list[str], project_root: Path) -> list[str]:
 
 
 def export_run(project_root: Path, run_dir: Path, output: Path, include_source: bool = True, include_data: bool = False, as_zip: bool = False) -> Path:
+    project_root = project_root.resolve()
+    output = output.resolve()
+    if output == project_root or project_root.is_relative_to(output):
+        raise ValueError("export output must be outside the project directory and cannot replace the project")
+    output_inside_project = output.is_relative_to(project_root)
     if output.exists():
         if output.is_file():
             output.unlink()
@@ -130,7 +154,13 @@ def export_run(project_root: Path, run_dir: Path, output: Path, include_source: 
             shutil.copy2(source, output / name)
     report = write_report(run_dir)
     shutil.copy2(report, output / "report.html")
-    copied = _copy_project_files(project_root, output / "source", include_data, int(config.get("max_hash_bytes", 1_073_741_824))) if include_source else []
+    copied = _copy_project_files(
+        project_root,
+        output / "source",
+        include_data,
+        int(config.get("max_hash_bytes", 1_073_741_824)),
+        excluded_path=output if output_inside_project else None,
+    ) if include_source else []
     write_json(output / "source_manifest.json", {"copied_at": utc_now(), "include_source": include_source, "include_data": include_data, "max_default_source_bytes": 200 * 1024 * 1024, "files": copied})
     portable_command = _portable_command(list(run.get("command", [])), project_root)
     _reproduce_scripts(output, portable_command)

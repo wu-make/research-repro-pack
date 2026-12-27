@@ -33,7 +33,7 @@ def normalize_index_url(value: str) -> str:
 
 
 def _pip_config_index(env: Mapping[str, str] | None = None) -> str | None:
-    values = env or os.environ
+    values = os.environ if env is None else env
     for key in ("PIP_INDEX_URL", "PIP_INDEX"):
         if values.get(key):
             return str(values[key])

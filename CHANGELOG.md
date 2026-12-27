@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.8
+
+- Prevent exports written inside a project from recursively copying themselves.
+- Reject an export target that would replace the project or an ancestor directory.
+- Fix empty diagnostic environments so they do not unexpectedly inherit process settings.
+
 ## v0.4.7
 
 - Retry transient PyPI JSON and simple-index failures with bounded backoff.

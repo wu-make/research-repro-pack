@@ -11,6 +11,15 @@ from researchpack.security import _marker_applies, audit_dependencies
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_empty_environment_does_not_fall_back_to_process_environment(self):
+        from researchpack.diagnostics import _pip_config_index
+
+        with patch("researchpack.diagnostics.subprocess.run") as run:
+            run.return_value.returncode = 1
+            run.return_value.stdout = ""
+            self.assertIsNone(_pip_config_index({}))
+            run.assert_called_once()
+
     def test_fetch_text_retries_transient_failure(self):
         attempts = {"count": 0}
 

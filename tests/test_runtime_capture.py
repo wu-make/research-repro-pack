@@ -14,6 +14,22 @@ from researchpack.recorder import RunRecorder
 
 
 class RuntimeCaptureTests(unittest.TestCase):
+    def test_export_inside_project_does_not_recurse_or_replace_project(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            (root / "script.py").write_text("print('ok')\n", encoding="utf-8")
+            result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
+
+            output = root / "exported"
+            export_run(root, Path(result["run_dir"]), output)
+            self.assertTrue((output / "source" / "script.py").exists())
+            self.assertFalse((output / "source" / "exported").exists())
+            self.assertFalse(any(path.name == "exported" for path in output.rglob("exported")))
+
+            with self.assertRaises(ValueError):
+                export_run(root, Path(result["run_dir"]), root)
+
     def test_symlinked_project_files_are_not_copied_or_read(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"

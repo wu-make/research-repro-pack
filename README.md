@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.7 source archive is also installable directly from GitHub when PyPI is
+The v0.4.8 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.7.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.8.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -284,7 +284,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.7`. It adds repeatable dependency security and
+The latest PyPI release is `v0.4.8`. It adds repeatable dependency security and
 PyPI mirror diagnostics on top of the v0.4.4 protection that prevents project
 scans and exports from following symbolic links outside the project. It retains
 the v0.4.2 explicit public-index install guidance, v0.4.1 release preflight and
