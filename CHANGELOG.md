@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.4
+
+Released 2026-12-27.
+
+- Retried the clean public-PyPI installation check during release workflows to tolerate short simple-index propagation delays after a successful upload.
+
 ## v0.4.3
 
 Released 2026-12-27.

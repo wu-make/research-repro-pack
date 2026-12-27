@@ -150,5 +150,15 @@ jobs:
         run: |
           version="${RELEASE_TAG#v}"
           python -m venv "$RUNNER_TEMP/pypi-smoke"
-          "$RUNNER_TEMP/pypi-smoke/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --index-url https://pypi.org/simple "research-repro-pack==${version}"
+          for attempt in $(seq 1 18); do
+            if "$RUNNER_TEMP/pypi-smoke/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --retries 5 --timeout 30 --index-url https://pypi.org/simple "research-repro-pack==${version}"; then
+              break
+            fi
+            if [ "$attempt" -eq 18 ]; then
+              echo "The published version was not installable from the public simple index after 18 attempts." >&2
+              exit 1
+            fi
+            echo "Public PyPI simple-index propagation is still in progress. Retrying in 10 seconds (attempt $((attempt + 1))/18)."
+            sleep 10
+          done
           "$RUNNER_TEMP/pypi-smoke/bin/python" -c 'import os, researchpack; expected = os.environ["RELEASE_TAG"].removeprefix("v"); assert researchpack.__version__ == expected, (researchpack.__version__, expected); print(researchpack.__version__)'
