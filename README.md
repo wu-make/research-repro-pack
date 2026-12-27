@@ -1,5 +1,9 @@
 # Research Repro Pack
 
+[![CI](https://github.com/wu-make/research-repro-pack/actions/workflows/ci.yml/badge.svg)](https://github.com/wu-make/research-repro-pack/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/research-repro-pack.svg)](https://pypi.org/project/research-repro-pack/)
+[![Python](https://img.shields.io/pypi/pyversions/research-repro-pack.svg)](https://pypi.org/project/research-repro-pack/)
+
 **Capture what actually ran. Keep the evidence.**
 
 Research Repro Pack is a small, local-first command-line tool for turning one experiment run into an auditable reproduction package. It records the command, Python and package environment, Git state, files actually opened by the process, command-line parameters, generated artifacts, and hashes that let a collaborator check whether the inputs match.
