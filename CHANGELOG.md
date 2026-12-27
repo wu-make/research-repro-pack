@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.7
+
+- Retry transient PyPI JSON and simple-index failures with bounded backoff.
+- Add a regression test for retry behavior so intermittent TLS or connection
+  failures do not immediately abort mirror diagnostics.
+
 ## v0.4.6
 
 Released 2026-12-27.

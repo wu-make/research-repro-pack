@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -58,19 +59,38 @@ def effective_index_url(index_url: str | None = None, env: Mapping[str, str] | N
     return normalize_index_url(index_url or _pip_config_index(env) or PUBLIC_PYPI_INDEX)
 
 
-def _fetch_json(url: str, timeout: float = 15.0) -> dict[str, Any]:
+def _fetch_json(url: str, timeout: float = 15.0, attempts: int = 3, sleep_seconds: float = 1.0) -> dict[str, Any]:
     request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "research-repro-pack"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        value = json.load(response)
+    value: Any = None
+    last_error: Exception | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                value = json.load(response)
+            break
+        except Exception as exc:
+            last_error = exc
+            if attempt + 1 < max(1, attempts):
+                time.sleep(sleep_seconds * (attempt + 1))
+    if value is None:
+        raise last_error or RuntimeError(f"failed to fetch {url}")
     if not isinstance(value, dict):
         raise ValueError(f"unexpected JSON response from {url}")
     return value
 
 
-def _fetch_text(url: str, timeout: float = 15.0) -> str:
+def _fetch_text(url: str, timeout: float = 15.0, attempts: int = 3, sleep_seconds: float = 1.0) -> str:
     request = urllib.request.Request(url, headers={"Accept": "text/html", "User-Agent": "research-repro-pack"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read().decode("utf-8", "replace")
+    last_error: Exception | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read().decode("utf-8", "replace")
+        except Exception as exc:
+            last_error = exc
+            if attempt + 1 < max(1, attempts):
+                time.sleep(sleep_seconds * (attempt + 1))
+    raise last_error or RuntimeError(f"failed to fetch {url}")
 
 
 def _version_key(value: str) -> tuple[int, ...]:

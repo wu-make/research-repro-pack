@@ -6,11 +6,34 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-from researchpack.diagnostics import diagnose_pypi, normalize_index_url
+from researchpack.diagnostics import _fetch_text, diagnose_pypi, normalize_index_url
 from researchpack.security import _marker_applies, audit_dependencies
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_fetch_text_retries_transient_failure(self):
+        attempts = {"count": 0}
+
+        def flaky(*args, **kwargs):
+            attempts["count"] += 1
+            if attempts["count"] < 3:
+                raise OSError("temporary network failure")
+            class Response:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def read(self):
+                    return b"ok"
+
+            return Response()
+
+        with patch("researchpack.diagnostics.urllib.request.urlopen", side_effect=flaky):
+            self.assertEqual(_fetch_text("https://example.invalid/", attempts=3, sleep_seconds=0), "ok")
+        self.assertEqual(attempts["count"], 3)
+
     def test_index_normalization_removes_credentials(self):
         self.assertEqual(normalize_index_url("https://user:password@example.test/simple"), "https://example.test/simple/")
 
