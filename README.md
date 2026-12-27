@@ -27,7 +27,7 @@ This tool collects evidence around an existing command. It does not require a ho
 Install the latest published release from PyPI with:
 
 ```bash
-python -m pip install research-repro-pack
+python -m pip install --index-url https://pypi.org/simple research-repro-pack
 ```
 
 Verify the command is available:
@@ -42,16 +42,17 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.1 source archive is also installable directly from GitHub when PyPI is
+The v0.4.2 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.1.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.2.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
-version may be temporarily absent while that mirror synchronizes. Check the
-selected index and retry against the public index when needed:
+version may be absent or an older version may be selected while that mirror
+synchronizes. Check the selected index and retry against the public index when
+needed:
 
 ```bash
 python -m pip index versions research-repro-pack
@@ -263,8 +264,9 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.1`. It adds release preflight and public-artifact
-verification on top of the v0.4.0 cross-platform validation, explicit timeout
+The latest PyPI release is `v0.4.2`. It adds an explicit public-index install
+path on top of the v0.4.1 release preflight and public-artifact verification,
+the v0.4.0 cross-platform validation, explicit timeout
 termination results and manifest schema checks. Native runtime coverage remains observational.
 Review warnings before treating a run as fully reproducible.
 

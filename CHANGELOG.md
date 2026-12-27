@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.2
+
+Released 2026-12-27.
+
+- Made the quick-start install command explicit about using the public PyPI index.
+- Clarified that a stale mirror can silently select an older package version.
+
 ## v0.4.1
 
 Released 2026-12-27.
