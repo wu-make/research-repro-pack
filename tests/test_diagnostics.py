@@ -19,6 +19,8 @@ class DiagnosticsTests(unittest.TestCase):
             return {"releases": {"0.4.4": [], "0.4.3": [], "0.4.2": []}}
 
         def fetch_text(url):
+            if "pypi.org" in url:
+                return '<a href="research_repro_pack-0.4.4-py3-none-any.whl">research_repro_pack-0.4.4-py3-none-any.whl</a>'
             return '<a href="research_repro_pack-0.4.2-py3-none-any.whl">research_repro_pack-0.4.2-py3-none-any.whl</a>'
 
         report = diagnose_pypi(
@@ -30,6 +32,18 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["selected_latest"], "0.4.2")
         self.assertTrue(report["mirror_stale"])
         self.assertEqual(report["status"], "stale")
+
+    def test_pypi_diagnostic_distinguishes_public_propagation(self):
+        def fetch_json(url):
+            return {"releases": {"0.4.5": [], "0.4.4": []}}
+
+        def fetch_text(url):
+            return '<a href="research-repro-pack-0.4.4.tar.gz">research-repro-pack-0.4.4.tar.gz</a>'
+
+        report = diagnose_pypi(index_url="https://pypi.org/simple", fetch_json=fetch_json, fetch_text=fetch_text)
+        self.assertTrue(report["public_index_propagating"])
+        self.assertFalse(report["mirror_stale"])
+        self.assertEqual(report["status"], "public-index-propagating")
 
     def test_pypi_diagnostic_accepts_current_public_index(self):
         def fetch_json(url):

@@ -103,18 +103,28 @@ def diagnose_pypi(
     project_name = project.strip()
     public_metadata = fetch_json(PUBLIC_PYPI_JSON.format(project=urllib.parse.quote(project_name)))
     releases = public_metadata.get("releases", {})
-    public_versions = sorted(
+    public_json_versions = sorted(
         {str(version) for version in releases} if isinstance(releases, dict) else set(),
         key=_version_key,
         reverse=True,
     )
-    selected_versions = _simple_versions(
-        fetch_text(urllib.parse.urljoin(selected, urllib.parse.quote(project_name.lower().replace("_", "-")) + "/")),
-        project_name.lower().replace("_", "-"),
-    )
+    project_path = urllib.parse.quote(project_name.lower().replace("_", "-")) + "/"
+    public_html = fetch_text(urllib.parse.urljoin(public, project_path))
+    public_simple_versions = _simple_versions(public_html, project_name.lower().replace("_", "-"))
+    if selected == public:
+        selected_versions = public_simple_versions
+    else:
+        selected_versions = _simple_versions(
+            fetch_text(urllib.parse.urljoin(selected, project_path)),
+            project_name.lower().replace("_", "-"),
+        )
+    public_versions = sorted(set(public_json_versions) | set(public_simple_versions), key=_version_key, reverse=True)
     latest_public = public_versions[0] if public_versions else None
     latest_selected = selected_versions[0] if selected_versions else None
-    stale = bool(latest_public and latest_public not in selected_versions)
+    public_json_latest = public_json_versions[0] if public_json_versions else None
+    public_index_propagating = bool(public_json_latest and public_json_latest not in public_simple_versions)
+    stale = bool(latest_public and selected != public and latest_public not in selected_versions)
+    status = "stale" if stale else "public-index-propagating" if public_index_propagating else "ok"
     report = {
         "schema_version": "1",
         "project": project_name,
@@ -125,12 +135,17 @@ def diagnose_pypi(
         "selected_latest": latest_selected,
         "public_versions": public_versions,
         "selected_versions": selected_versions,
+        "public_json_latest": public_json_latest,
+        "public_simple_versions": public_simple_versions,
+        "public_index_propagating": public_index_propagating,
         "mirror_stale": stale,
-        "status": "stale" if stale else "ok",
+        "status": status,
         "recommended_install": f"python -m pip install --index-url {public} {project_name}",
     }
     if stale:
         report["message"] = "The selected index does not contain the latest public release yet."
+    elif public_index_propagating:
+        report["message"] = "Public PyPI JSON and simple-index responses are temporarily out of sync."
     return report
 
 
@@ -141,4 +156,6 @@ def format_diagnostic(report: Mapping[str, Any]) -> str:
             f"selected={report.get('selected_latest') or 'none'}, public={report.get('public_latest') or 'unknown'}\n"
             f"Use: {report['recommended_install']}"
         )
+    if report.get("status") == "public-index-propagating":
+        return f"Public PyPI is still propagating {report['project']} {report.get('public_json_latest') or 'a new release'}"
     return f"PyPI index is current for {report['project']}: {report.get('public_latest') or 'unknown'}"

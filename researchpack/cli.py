@@ -147,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "diagnose-pypi":
             report = diagnose_pypi(args.project, args.index_url, args.public_index_url)
             print(json.dumps(report, ensure_ascii=False, indent=2) if args.json else format_diagnostic(report))
-            return 1 if args.strict and report.get("status") != "ok" else 0
+            return 1 if args.strict and report.get("status") == "stale" else 0
         if args.command == "audit-dependencies":
             project = natural_path(args.project)
             if not project.is_dir():

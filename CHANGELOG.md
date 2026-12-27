@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.6
+
+Released 2026-12-27.
+
+- Distinguished short-lived public PyPI JSON and simple-index propagation from a stale regional mirror.
+- Added regression coverage for the public-index propagation state.
+
 ## v0.4.5
 
 Released 2026-12-27.
