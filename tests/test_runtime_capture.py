@@ -5,15 +5,25 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from researchpack.exporter import export_run
 from researchpack.environment import collect_dependency_files
 from researchpack.inventory import source_inventory
 from researchpack.models import RunConfig
 from researchpack.recorder import RunRecorder
+from researchpack.utils import is_link_or_reparse_point
 
 
 class RuntimeCaptureTests(unittest.TestCase):
+    def test_windows_reparse_points_are_treated_as_links(self):
+        path = Path("fixture")
+        with patch("researchpack.utils.os.name", "nt"), patch.object(Path, "is_symlink", return_value=False), patch(
+            "researchpack.utils.os.lstat", return_value=SimpleNamespace(st_file_attributes=0x0400)
+        ):
+            self.assertTrue(is_link_or_reparse_point(path))
+
     def test_export_inside_project_does_not_recurse_or_replace_project(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"
@@ -50,12 +60,19 @@ class RuntimeCaptureTests(unittest.TestCase):
             root = Path(directory) / "project"
             root.mkdir()
             (root / "script.py").write_text("API_TOKEN = 'raw-source-secret'\nexternal_path = '/home/researcher/private/data.csv'\nprint('ok')\n", encoding="utf-8")
+            (root / "config.json").write_text(
+                json.dumps({"api_key": "json-secret", "nested": {"password": "json-password"}, "argv": ["script.py", "--token", "argv-secret"]}),
+                encoding="utf-8",
+            )
             result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
             output = Path(directory) / "package"
             export_run(root, Path(result["run_dir"]), output, sanitize=True)
             text = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in output.rglob("*") if path.is_file())
             self.assertNotIn(str(root), text)
             self.assertNotIn("raw-source-secret", text)
+            self.assertNotIn("json-secret", text)
+            self.assertNotIn("json-password", text)
+            self.assertNotIn("argv-secret", text)
             self.assertNotIn("/home/researcher/private/data.csv", text)
             self.assertIn("<project-root>", text)
 
@@ -82,6 +99,11 @@ class RuntimeCaptureTests(unittest.TestCase):
             output = Path(directory) / "package"
             export_run(root, Path(result["run_dir"]), output)
             self.assertFalse((output / "source" / "linked.py").exists())
+            manifest = json.loads((output / "source_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                next(item["reason"] for item in manifest["skipped_files"] if item["path"] == "linked.py"),
+                "symlink",
+            )
 
     def test_captures_actual_input_parameter_and_output(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -88,6 +88,7 @@ def _build_parser() -> argparse.ArgumentParser:
     security.add_argument("--project", default=".")
     security.add_argument("--dependency-file", action="append", default=[], metavar="PATH", help="额外扫描的 requirements 文件，可重复使用")
     security.add_argument("--include-installed", action="store_true", help="额外扫描当前环境中已安装的传递依赖")
+    security.add_argument("--workers", type=int, default=4, help="并行查询 OSV 的最大线程数，默认为 4")
     security.add_argument("--json", action="store_true")
     security.add_argument("--strict", action="store_true", help="发现漏洞或扫描错误时返回失败")
     return parser
@@ -156,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             project = natural_path(args.project)
             if not project.is_dir():
                 raise FileNotFoundError(f"项目目录不存在 {project}")
-            report = audit_dependencies(project, dependency_files=args.dependency_file, include_installed=args.include_installed)
+            report = audit_dependencies(project, dependency_files=args.dependency_file, include_installed=args.include_installed, max_workers=args.workers)
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 1 if args.strict and report.get("status") != "pass" else 0
         project = natural_path(args.project)

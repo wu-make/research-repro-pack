@@ -15,7 +15,7 @@ from .inventory import build_data_usage, source_inventory
 from .language_hooks import prepare_language_hooks
 from .models import RunConfig
 from .schema import CURRENT_RUN_SCHEMA_VERSION, validate_run_manifest
-from .utils import append_jsonl, load_jsonl, natural_path, parse_command_parameters, redact_command, redact_environment, redact_event, redact_text, relative_or_absolute, sensitive_values, sha256_file, utc_now, write_json
+from .utils import append_jsonl, is_link_or_reparse_point, load_jsonl, natural_path, parse_command_parameters, redact_command, redact_environment, redact_event, redact_text, relative_or_absolute, sensitive_values, sha256_file, utc_now, write_json
 
 
 class RunRecorder:
@@ -82,11 +82,11 @@ class RunRecorder:
             dirs[:] = [
                 item
                 for item in dirs
-                if item not in ignored and not (current / item).is_symlink()
+                if item not in ignored and not is_link_or_reparse_point(current / item)
             ]
             for name in names:
                 path = current / name
-                if path.is_symlink():
+                if is_link_or_reparse_point(path):
                     continue
                 try:
                     if path.stat().st_mtime_ns >= self.started_ns - 2_000_000_000:

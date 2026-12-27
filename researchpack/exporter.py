@@ -11,7 +11,7 @@ from typing import Any
 from .inventory import DATA_SUFFIXES, IGNORE_DIRS, SOURCE_SUFFIXES
 from .report import write_report
 from .schema import validate_run_manifest
-from .utils import read_json, redact_text, sha256_file, utc_now, write_json
+from .utils import is_link_or_reparse_point, is_sensitive_name, read_json, redact_command, redact_text, sha256_file, utc_now, write_json
 
 
 EXPORT_IGNORE_DIRS = IGNORE_DIRS | {
@@ -75,13 +75,13 @@ def _copy_project_files(
             item
             for item in dirs
             if item not in ignored_dirs
-            and not (current / item).is_symlink()
+            and not is_link_or_reparse_point(current / item)
             and not contains_excluded(current / item)
         ]
         for name in names:
             source = Path(directory) / name
             candidate = _should_copy_source(source) or (include_data and _should_copy_data(source))
-            if source.is_symlink():
+            if is_link_or_reparse_point(source):
                 if candidate:
                     skipped.append({"path": source.relative_to(project_root).as_posix(), "reason": "symlink"})
                 continue
@@ -182,11 +182,15 @@ def _sanitize_value(
             for key, item in value.items()
         }
     if isinstance(value, list):
+        if parent_key in {"command", "argv", "args"} and all(isinstance(item, (str, bytes)) for item in value):
+            value = redact_command([str(item) for item in value], redact_patterns)
         return [
             _sanitize_value(item, project_root, parent_key, redact_patterns, run_dir, store_root)
             for item in value
         ]
     if isinstance(value, str):
+        if is_sensitive_name(parent_key, redact_patterns):
+            return "<redacted>"
         if run_dir is not None and store_root is not None:
             text = _sanitize_text(value, project_root, run_dir, store_root, redact_patterns)
         else:

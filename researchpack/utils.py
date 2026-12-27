@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -281,11 +282,31 @@ def natural_path(path: str | os.PathLike[str]) -> Path:
     return Path(path).expanduser().resolve()
 
 
+def is_link_or_reparse_point(path: Path) -> bool:
+    """Return True for symbolic links and Windows reparse points.
+
+    Windows directory junctions are reparse points but are not always reported
+    as symbolic links by ``Path.is_symlink``. Treating both kinds as links keeps
+    project scans from crossing into an external tree on every supported OS.
+    Inaccessible entries are conservatively skipped by callers.
+    """
+    try:
+        if path.is_symlink():
+            return True
+        if os.name == "nt":
+            attributes = getattr(os.lstat(path), "st_file_attributes", 0)
+            return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400))
+    except OSError:
+        return True
+    return False
+
+
 def iter_text_files(root: Path, ignore_dirs: Iterable[str] | None = None) -> Iterable[Path]:
     ignored = set(ignore_dirs or ())
-    for directory, dirs, files in os.walk(root):
-        dirs[:] = [item for item in dirs if item not in ignored]
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        current = Path(directory)
+        dirs[:] = [item for item in dirs if item not in ignored and not is_link_or_reparse_point(current / item)]
         for name in files:
             path = Path(directory) / name
-            if path.suffix.lower() in {".py", ".pyi", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cpp", ".hpp", ".m", ".r", ".jl", ".go", ".rs", ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".md", ".txt", ".sh", ".bat", ".ps1", ".ipynb", ".env.example"}:
+            if not is_link_or_reparse_point(path) and path.suffix.lower() in {".py", ".pyi", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cpp", ".hpp", ".m", ".r", ".jl", ".go", ".rs", ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".md", ".txt", ".sh", ".bat", ".ps1", ".ipynb", ".env.example"}:
                 yield path

@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
-from .utils import is_secret_name, relative_or_absolute, sha256_file
+from .utils import is_link_or_reparse_point, is_secret_name, relative_or_absolute, sha256_file
 
 
 IGNORE_DIRS = {
@@ -34,11 +34,11 @@ def _walk_files(root: Path) -> Iterable[Path]:
         dirs[:] = [
             name
             for name in dirs
-            if name not in IGNORE_DIRS and not (current / name).is_symlink()
+            if name not in IGNORE_DIRS and not is_link_or_reparse_point(current / name)
         ]
         for name in files:
             path = current / name
-            if path.is_symlink():
+            if is_link_or_reparse_point(path):
                 continue
             yield path
 

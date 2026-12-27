@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .utils import git_info, redact_environment, redact_text, run_capture, utc_now
+from .utils import git_info, is_link_or_reparse_point, redact_environment, redact_text, run_capture, utc_now
 
 
 _INSTRUMENTATION_KEYS = {
@@ -111,11 +111,11 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
         dirs[:] = [
             name
             for name in dirs
-            if name not in ignored and not (current / name).is_symlink()
+            if name not in ignored and not is_link_or_reparse_point(current / name)
         ]
         for filename in filenames:
             path = current / filename
-            if path.is_symlink() or path.name not in names:
+            if is_link_or_reparse_point(path) or path.name not in names:
                 continue
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")

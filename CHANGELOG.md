@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.10
+
+- Move all GitHub Actions workflow pins to Node.js 24-compatible major releases.
+- Treat Windows reparse points and directory junctions as symlink boundaries during project scans and exports.
+- Run independent OSV dependency queries through a bounded worker pool and expose `--workers` for CI tuning.
+- Redact sensitive JSON fields and command argument values during sanitized exports.
+- Add regression tests for concurrent audit ordering, worker validation, reparse-safe walking and structured-data redaction.
+
 ## v0.4.9
 
 - Expand OSV scanning to optional project dependencies and explicitly selected requirements files.

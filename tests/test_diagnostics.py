@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-import tempfile
-import unittest
 import sys
+import tempfile
+import threading
+import time
+import unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -158,6 +160,38 @@ class SecurityAuditTests(unittest.TestCase):
         with patch("researchpack.security._installed_version", return_value="2.0.0"):
             report = audit_dependencies(root, dependency_files=["requirements-extra.txt"], query=lambda name, version: {"vulns": []}, attempts=1)
         self.assertEqual(report["dependencies"][0]["sources"], ["base.txt"])
+
+    def test_security_audit_queries_dependencies_concurrently_with_stable_output(self):
+        root = self._project([])
+        (root / "pyproject.toml").write_text(
+            "[project]\nname = 'fixture'\nversion = '1.0.0'\ndependencies = ['alpha>=1', 'beta>=1', 'gamma>=1', 'delta>=1']\n",
+            encoding="utf-8",
+        )
+        active = 0
+        peak = 0
+        lock = threading.Lock()
+
+        def query(name, version):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.05)
+            with lock:
+                active -= 1
+            return {"vulns": []}
+
+        with patch("researchpack.security._installed_version", return_value="1.0.0"):
+            report = audit_dependencies(root, query=query, attempts=1, max_workers=4)
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["query_count"], 4)
+        self.assertGreaterEqual(peak, 2)
+        self.assertEqual([item["name"] for item in report["dependencies"]], ["alpha", "beta", "gamma", "delta"])
+
+    def test_security_audit_rejects_zero_workers(self):
+        root = self._project([])
+        with self.assertRaises(ValueError):
+            audit_dependencies(root, max_workers=0)
 
 
 if __name__ == "__main__":

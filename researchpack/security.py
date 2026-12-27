@@ -8,6 +8,7 @@ import re
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -158,6 +159,26 @@ def _query_osv(package: str, version: str | None, timeout: float = 20.0) -> dict
     return value
 
 
+def _query_with_retries(
+    name: str,
+    version: str,
+    query: Callable[[str, str | None], dict[str, Any]],
+    attempts: int,
+    sleep_seconds: float,
+) -> tuple[dict[str, Any] | None, str | None]:
+    response: dict[str, Any] | None = None
+    last_error: Exception | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            response = query(name, version)
+            break
+        except Exception as exc:  # network and service errors must be visible
+            last_error = exc
+            if attempt + 1 < max(1, attempts):
+                time.sleep(sleep_seconds)
+    return response, None if response is not None else str(last_error or "OSV query failed")
+
+
 def audit_dependencies(
     project_root: Path,
     query: Callable[[str, str | None], dict[str, Any]] = _query_osv,
@@ -165,11 +186,15 @@ def audit_dependencies(
     sleep_seconds: float = 2.0,
     dependency_files: Iterable[str | Path] = (),
     include_installed: bool = False,
+    max_workers: int = 4,
 ) -> dict[str, Any]:
     """Audit direct project dependencies and return a stable JSON report."""
+    if max_workers < 1:
+        raise ValueError("max_workers must be at least 1")
     dependencies: list[dict[str, Any]] = []
     vulnerabilities: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+    pending: list[tuple[dict[str, Any], str, str]] = []
     declarations = dependency_declarations(project_root, dependency_files)
     grouped: dict[str, dict[str, Any]] = {}
     for declaration in declarations:
@@ -199,29 +224,8 @@ def audit_dependencies(
             dependency["query_error"] = error["error"]
             dependencies.append(dependency)
             continue
-        response: dict[str, Any] | None = None
-        last_error: Exception | None = None
-        for attempt in range(max(1, attempts)):
-            try:
-                response = query(name, version)
-                break
-            except Exception as exc:  # network and service errors must be visible
-                last_error = exc
-                if attempt + 1 < max(1, attempts):
-                    time.sleep(sleep_seconds)
-        if response is None:
-            error = {"name": name, "error": str(last_error or "OSV query failed")}
-            errors.append(error)
-            dependency["query_error"] = error["error"]
-        else:
-            records = response.get("vulns", [])
-            if not isinstance(records, list):
-                records = []
-            dependency["advisory_count"] = len(records)
-            for record in records:
-                if isinstance(record, dict):
-                    vulnerabilities.append({"dependency": name, "id": record.get("id"), "summary": record.get("summary")})
         dependencies.append(dependency)
+        pending.append((dependency, name, version))
     if include_installed:
         for normalized, version in sorted(_installed_distributions().items()):
             if normalized in seen:
@@ -229,34 +233,44 @@ def audit_dependencies(
             name = normalized.replace("_", "-")
             dependency = {"name": name, "requirement": f"{name}=={version}", "installed_version": version, "applicable": True, "sources": ["installed-environment"]}
             seen[normalized] = dependency
-            response: dict[str, Any] | None = None
-            last_error: Exception | None = None
-            for attempt in range(max(1, attempts)):
-                try:
-                    response = query(name, version)
-                    break
-                except Exception as exc:
-                    last_error = exc
-                    if attempt + 1 < max(1, attempts):
-                        time.sleep(sleep_seconds)
+            dependencies.append(dependency)
+            pending.append((dependency, name, version))
+
+    if pending:
+        worker_count = min(max_workers, len(pending))
+        if worker_count == 1:
+            results = [
+                _query_with_retries(name, version, query, attempts, sleep_seconds)
+                for _, name, version in pending
+            ]
+        else:
+            with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="researchpack-osv") as executor:
+                results = list(
+                    executor.map(
+                        lambda item: _query_with_retries(item[1], item[2], query, attempts, sleep_seconds),
+                        pending,
+                    )
+                )
+        for (dependency, name, _), (response, query_error) in zip(pending, results):
             if response is None:
-                error = {"name": name, "error": str(last_error or "OSV query failed")}
+                error = {"name": name, "error": query_error or "OSV query failed"}
                 errors.append(error)
                 dependency["query_error"] = error["error"]
-            else:
-                records = response.get("vulns", [])
-                if not isinstance(records, list):
-                    records = []
-                dependency["advisory_count"] = len(records)
-                for record in records:
-                    if isinstance(record, dict):
-                        vulnerabilities.append({"dependency": name, "id": record.get("id"), "summary": record.get("summary")})
-            dependencies.append(dependency)
+                continue
+            records = response.get("vulns", [])
+            if not isinstance(records, list):
+                records = []
+            dependency["advisory_count"] = len(records)
+            for record in records:
+                if isinstance(record, dict):
+                    vulnerabilities.append({"dependency": name, "id": record.get("id"), "summary": record.get("summary")})
     return {
         "schema_version": "1",
         "source": OSV_QUERY_URL,
         "declaration_sources": sorted({item["source"] for item in declarations}),
         "include_installed": include_installed,
+        "max_workers": max_workers,
+        "query_count": len(pending),
         "dependencies": dependencies,
         "vulnerabilities": vulnerabilities,
         "errors": errors,

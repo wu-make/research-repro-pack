@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.9 source archive is also installable directly from GitHub when PyPI is
+The v0.4.10 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.9.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.10.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -85,11 +85,13 @@ selected explicitly, and `--include-installed` adds the current environment's
 transitive distributions:
 
 ```bash
-researchpack audit-dependencies --project . --dependency-file requirements-dev.txt --include-installed --strict --json
+researchpack audit-dependencies --project . --dependency-file requirements-dev.txt --include-installed --workers 8 --strict --json
 ```
 
-It has no extra runtime dependency, so the same command can be used locally and
-in CI.
+Independent OSV requests use a bounded worker pool with four workers by default.
+Set `--workers 1` for strictly serial diagnostics or increase it modestly for a
+large installed environment. It has no extra runtime dependency, so the same
+command can be used locally and in CI.
 
 Then run an experiment through the wrapper:
 
@@ -297,9 +299,10 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.9`. It adds repeatable dependency security and
-PyPI mirror diagnostics on top of the v0.4.4 protection that prevents project
-scans and exports from following symbolic links outside the project. It retains
+The latest PyPI release is `v0.4.10`. It adds bounded parallel OSV queries,
+Windows reparse-point protection, and deeper structured-data redaction on top of
+the v0.4.9 dependency and sanitized-export features. Project scans and exports
+skip symbolic links and junctions outside the project. It retains
 the v0.4.2 explicit public-index install guidance, v0.4.1 release preflight and
 public-artifact verification, and v0.4.0 cross-platform validation. The mirror
 diagnostic distinguishes a stale regional mirror from short-lived public-index
