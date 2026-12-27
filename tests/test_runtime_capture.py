@@ -7,11 +7,37 @@ import unittest
 from pathlib import Path
 
 from researchpack.exporter import export_run
+from researchpack.environment import collect_dependency_files
+from researchpack.inventory import source_inventory
 from researchpack.models import RunConfig
 from researchpack.recorder import RunRecorder
 
 
 class RuntimeCaptureTests(unittest.TestCase):
+    def test_symlinked_project_files_are_not_copied_or_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            (outside / "secret.py").write_text("api_key = 'should stay outside'\n", encoding="utf-8")
+            (outside / "requirements.txt").write_text("private-package @ https://user:password@example.invalid/pkg\n", encoding="utf-8")
+            try:
+                (root / "linked.py").symlink_to(outside / "secret.py")
+                (root / "requirements.txt").symlink_to(outside / "requirements.txt")
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symbolic links unavailable on this platform: {exc}")
+            (root / "script.py").write_text("print('ok')\n", encoding="utf-8")
+            inventory = source_inventory(root)
+            self.assertNotIn("linked.py", {item["path"] for item in inventory})
+            dependencies = collect_dependency_files(root)
+            self.assertNotIn("requirements.txt", {item["path"] for item in dependencies})
+
+            result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
+            output = Path(directory) / "package"
+            export_run(root, Path(result["run_dir"]), output)
+            self.assertFalse((output / "source" / "linked.py").exists())
+
     def test_captures_actual_input_parameter_and_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"

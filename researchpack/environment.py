@@ -105,14 +105,21 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
         "package-lock.json", "yarn.lock", "Cargo.toml", "go.mod", "renv.lock",
     }
     found: list[dict[str, Any]] = []
-    for path in root.rglob("*"):
-        if not path.is_file() or path.name not in names:
-            continue
-        if any(part in {".git", ".venv", "venv", "node_modules", ".researchpack", "__pycache__"} for part in path.parts):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-            found.append({"path": path.relative_to(root).as_posix(), "size": path.stat().st_size, "content": redact_text(text[:200_000], redact_values, redact_patterns)})
-        except OSError:
-            continue
+    ignored = {".git", ".venv", "venv", "node_modules", ".researchpack", "__pycache__"}
+    for directory, dirs, filenames in os.walk(root, followlinks=False):
+        current = Path(directory)
+        dirs[:] = [
+            name
+            for name in dirs
+            if name not in ignored and not (current / name).is_symlink()
+        ]
+        for filename in filenames:
+            path = current / filename
+            if path.is_symlink() or path.name not in names:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                found.append({"path": path.relative_to(root).as_posix(), "size": path.stat().st_size, "content": redact_text(text[:200_000], redact_values, redact_patterns)})
+            except OSError:
+                continue
     return found

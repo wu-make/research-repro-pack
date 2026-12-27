@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.3
+
+Released 2026-12-27.
+
+- Prevented source, dependency and artifact scans from following symbolic links into files outside the project root.
+- Added a regression test for safe symlink handling on platforms that allow creating links.
+
 ## v0.4.2
 
 Released 2026-12-27.

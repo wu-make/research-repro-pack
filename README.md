@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.2 source archive is also installable directly from GitHub when PyPI is
+The v0.4.3 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.2.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.3.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -264,10 +264,11 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.2`. It adds an explicit public-index install
-path on top of the v0.4.1 release preflight and public-artifact verification,
-the v0.4.0 cross-platform validation, explicit timeout
-termination results and manifest schema checks. Native runtime coverage remains observational.
+The latest PyPI release is `v0.4.3`. It prevents project scans and exports from
+following symbolic links outside the project, while retaining the v0.4.2
+explicit public-index install guidance, v0.4.1 release preflight and public-
+artifact verification, and v0.4.0 cross-platform validation. Native runtime
+coverage remains observational.
 Review warnings before treating a run as fully reproducible.
 
 GitHub Actions keeps completed runs for superseded commits. Those historical

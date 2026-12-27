@@ -45,10 +45,17 @@ def _copy_project_files(project_root: Path, destination: Path, include_data: boo
     total_bytes = 0
     destination.mkdir(parents=True, exist_ok=True)
     ignored_dirs = EXPORT_IGNORE_DIRS - EXPORT_DATA_DIRS if include_data else EXPORT_IGNORE_DIRS
-    for directory, dirs, names in os.walk(project_root):
-        dirs[:] = [item for item in dirs if item not in ignored_dirs]
+    for directory, dirs, names in os.walk(project_root, followlinks=False):
+        current = Path(directory)
+        dirs[:] = [
+            item
+            for item in dirs
+            if item not in ignored_dirs and not (current / item).is_symlink()
+        ]
         for name in names:
             source = Path(directory) / name
+            if source.is_symlink():
+                continue
             if not (_should_copy_source(source) or (include_data and _should_copy_data(source))):
                 continue
             try:

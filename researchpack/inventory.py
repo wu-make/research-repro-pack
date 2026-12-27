@@ -29,10 +29,18 @@ DATA_SUFFIXES = {
 
 
 def _walk_files(root: Path) -> Iterable[Path]:
-    for directory, dirs, files in os.walk(root):
-        dirs[:] = [name for name in dirs if name not in IGNORE_DIRS]
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        current = Path(directory)
+        dirs[:] = [
+            name
+            for name in dirs
+            if name not in IGNORE_DIRS and not (current / name).is_symlink()
+        ]
         for name in files:
-            yield Path(directory) / name
+            path = current / name
+            if path.is_symlink():
+                continue
+            yield path
 
 
 def _file_record(path: Path, root: Path, max_hash_bytes: int) -> dict[str, Any]:

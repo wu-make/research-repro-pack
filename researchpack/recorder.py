@@ -77,10 +77,17 @@ class RunRecorder:
     def _recent_files(self) -> list[Path]:
         files: list[Path] = []
         ignored = {".git", ".researchpack", ".venv", "venv", "env", "node_modules", "__pycache__", ".pytest_cache"}
-        for directory, dirs, names in os.walk(self.project_root):
-            dirs[:] = [item for item in dirs if item not in ignored]
+        for directory, dirs, names in os.walk(self.project_root, followlinks=False):
+            current = Path(directory)
+            dirs[:] = [
+                item
+                for item in dirs
+                if item not in ignored and not (current / item).is_symlink()
+            ]
             for name in names:
-                path = Path(directory) / name
+                path = current / name
+                if path.is_symlink():
+                    continue
                 try:
                     if path.stat().st_mtime_ns >= self.started_ns - 2_000_000_000:
                         files.append(path)
