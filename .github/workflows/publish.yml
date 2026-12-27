@@ -10,6 +10,7 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: pypi-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
@@ -97,10 +98,11 @@ jobs:
         with:
           python-version: "3.11"
       - name: Download the published distributions
-        uses: actions/download-artifact@v8
-        with:
-          name: pypi-distributions
-          path: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name pypi-distributions --dir dist
       - name: Verify PyPI metadata and digests
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}

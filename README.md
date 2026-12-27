@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.10 source archive is also installable directly from GitHub when PyPI is
+The v0.4.11 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.10.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.11.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -287,6 +287,7 @@ These calls are no-ops when the script is run normally outside Research Repro Pa
 - Data and model files are not copied by default.
 - File hashes and absolute paths can still reveal sensitive information. Review `report.html` and the JSON files before sharing.
 - `export --sanitize` replaces recorded local and external paths with placeholders, redacts secret-like fields in copied text, and keeps a `skipped_files` audit list in `source_manifest.json`.
+- Sanitized exports also include `sanitization_manifest.json`. Text and structured files that were rewritten are listed separately from binary or other non-text files that were left byte-for-byte unchanged, with size and SHA-256 evidence for review.
 - A package is evidence for reproduction. It does not prove that an experiment is scientifically valid or that every native loader was observed.
 
 ## Test with the included suite
@@ -299,7 +300,9 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.10`. It adds bounded parallel OSV queries,
+The latest PyPI release is `v0.4.11`. It removes the remaining release-log
+`Buffer()` deprecation warning and adds an auditable binary-file boundary to
+sanitized exports. It retains the bounded parallel OSV queries,
 Windows reparse-point protection, and deeper structured-data redaction on top of
 the v0.4.9 dependency and sanitized-export features. Project scans and exports
 skip symbolic links and junctions outside the project. It retains

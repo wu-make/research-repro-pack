@@ -75,6 +75,30 @@ class RuntimeCaptureTests(unittest.TestCase):
             self.assertNotIn("argv-secret", text)
             self.assertNotIn("/home/researcher/private/data.csv", text)
             self.assertIn("<project-root>", text)
+            sanitization = json.loads((output / "sanitization_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(sanitization["schema_version"], "1")
+            self.assertTrue(any(item["path"] == "run.json" for item in sanitization["sanitized_files"]))
+
+    def test_sanitized_export_audits_binary_files_without_rewriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            (root / "script.py").write_text("print('ok')\n", encoding="utf-8")
+            original = b"\x80\x00binary-checkpoint\xffraw-binary-secret\x00"
+            (root / "model.pt").write_bytes(original)
+            result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
+            output = Path(directory) / "package"
+            export_run(root, Path(result["run_dir"]), output, include_data=True, sanitize=True)
+
+            exported = output / "source" / "model.pt"
+            self.assertEqual(exported.read_bytes(), original)
+            manifest = json.loads((output / "sanitization_manifest.json").read_text(encoding="utf-8"))
+            record = next(item for item in manifest["skipped_files"] if item["path"] == "source/model.pt")
+            self.assertEqual(record["reason"], "binary_content_not_rewritten")
+            self.assertEqual(record["action"], "unchanged")
+            self.assertEqual(record["size"], len(original))
+            self.assertEqual(len(record["sha256"]), 64)
+            self.assertNotIn("raw-binary-secret", (output / "sanitization_manifest.json").read_text(encoding="utf-8"))
 
     def test_symlinked_project_files_are_not_copied_or_read(self):
         with tempfile.TemporaryDirectory() as directory:

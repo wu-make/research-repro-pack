@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.11
+
+- Replace the artifact-download action in the PyPI verification job with the GitHub CLI, removing the remaining `Buffer()` deprecation warning from release logs.
+- Add `sanitization_manifest.json` to sanitized exports. It records rewritten text files and binary or non-text files that were intentionally left byte-for-byte unchanged, with size and bounded SHA-256 evidence.
+- Add regression coverage proving binary model files are preserved and auditable during sanitized exports.
+
 ## v0.4.10
 
 - Move all GitHub Actions workflow pins to Node.js 24-compatible major releases.
