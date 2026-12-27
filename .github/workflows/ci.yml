@@ -1,7 +1,12 @@
 name: checks
 
 on:
+  # Run the matrix for branch updates and pull requests. Release tags are
+  # already gated by the successful main-branch run and should not create a
+  # second macOS queue that can outlive the release operation.
   push:
+    branches:
+      - "**"
   pull_request:
 
 jobs:
