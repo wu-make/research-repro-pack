@@ -1,6 +1,6 @@
 # Research Repro Pack
 
-[![CI](https://github.com/wu-make/research-repro-pack/actions/workflows/ci.yml/badge.svg)](https://github.com/wu-make/research-repro-pack/actions/workflows/ci.yml)
+[![CI](https://github.com/wu-make/research-repro-pack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wu-make/research-repro-pack/actions/workflows/ci.yml?query=branch%3Amain)
 [![PyPI](https://img.shields.io/pypi/v/research-repro-pack.svg)](https://pypi.org/project/research-repro-pack/)
 [![Python](https://img.shields.io/pypi/pyversions/research-repro-pack.svg)](https://pypi.org/project/research-repro-pack/)
 
@@ -42,12 +42,24 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.0 source archive is also installable directly from GitHub when PyPI is
+The v0.4.1 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.0.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.1.zip
 ```
+
+If `pip` is configured to use a private or regional mirror, a newly published
+version may be temporarily absent while that mirror synchronizes. Check the
+selected index and retry against the public index when needed:
+
+```bash
+python -m pip index versions research-repro-pack
+python -m pip install --no-cache-dir --index-url https://pypi.org/simple research-repro-pack
+```
+
+The package cannot control a mirror's cache or synchronization schedule. The
+public PyPI index is the release source of record.
 
 Then run an experiment through the wrapper:
 
@@ -107,7 +119,7 @@ python -m researchpack snapshot --project ./my-project --out snapshot.json
 python -m researchpack validate --project ./my-project --run RUN_ID
 ```
 
-## What v0.4.0 adds
+## What v0.4.0 and v0.4.1 add
 
 The package is still local-first, with a few safeguards that make a captured
 run easier to review and share. Every new manifest carries a checked schema
@@ -251,10 +263,15 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.0`. It adds cross-platform validation, explicit
-timeout termination results and manifest schema checks on top of the v0.3.1
-data-export and redaction fixes. Native runtime coverage remains observational.
+The latest PyPI release is `v0.4.1`. It adds release preflight and public-artifact
+verification on top of the v0.4.0 cross-platform validation, explicit timeout
+termination results and manifest schema checks. Native runtime coverage remains observational.
 Review warnings before treating a run as fully reproducible.
+
+GitHub Actions keeps completed runs for superseded commits. Those historical
+runs are useful audit records and do not represent the current `main` branch or
+release tag. For release status, use the latest successful run attached to the
+current tag or the release publication check.
 
 ## Topics
 

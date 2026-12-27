@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.1
+
+Released 2026-12-27.
+
+- Added release preflight checks that require the Git tag and package version to match and the tag to be based on `main`.
+- Added a post-publish PyPI verification step that checks public artifact names, sizes and SHA-256 digests.
+- Documented recovery steps for stale private PyPI mirrors and clarified how to read historical CI runs.
+
 ## v0.4.0
 
 Released 2026-12-27.

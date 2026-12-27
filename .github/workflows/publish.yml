@@ -3,8 +3,16 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing vX.Y.Z tag to publish"
+        required: true
+        type: string
 permissions:
   contents: read
+concurrency:
+  group: pypi-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
 jobs:
   publish:
     name: Build and publish to PyPI
@@ -18,13 +26,119 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Install build frontend
         run: python -m pip install --upgrade build
+      - name: Verify tag and package version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          python - <<'PY'
+          import re
+          import tomllib
+          from pathlib import Path
+
+          import os
+
+          tag = os.environ["RELEASE_TAG"].strip()
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              raise SystemExit(f"Expected a version tag such as v0.4.1, got {tag!r}")
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          version = project["project"]["version"]
+          if tag != f"v{version}":
+              raise SystemExit(f"Tag {tag} does not match package version {version}")
+          print(f"Publishing {tag} from the matching package version {version}")
+      - name: Verify tag is based on main
+        run: |
+          git fetch origin main --no-tags
+          git merge-base --is-ancestor HEAD origin/main
       - name: Build distributions
         run: python -m build
+      - name: Validate distributions
+        run: python -m pip install --upgrade twine && python -m twine check dist/*
+      - name: Save the exact distributions for post-publish verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: pypi-distributions
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
       - name: Publish distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  verify-publication:
+    name: verify public PyPI artifacts
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download the published distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: pypi-distributions
+          path: dist
+      - name: Verify PyPI metadata and digests
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import time
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"]
+          version = tag.removeprefix("v")
+          project = "research-repro-pack"
+          metadata_url = f"https://pypi.org/pypi/{project}/{version}/json"
+          for attempt in range(18):
+              try:
+                  with urllib.request.urlopen(metadata_url, timeout=30) as response:
+                      metadata = json.load(response)
+                  break
+              except urllib.error.HTTPError as error:
+                  if error.code != 404 or attempt == 17:
+                      raise
+                  time.sleep(10)
+          else:
+              raise SystemExit("PyPI metadata did not become visible")
+
+          expected = {item["filename"]: item for item in metadata["urls"]}
+          dist = Path("dist")
+          artifacts = sorted(path for path in dist.iterdir() if path.is_file())
+          if not artifacts:
+              raise SystemExit("No distributions were downloaded from the publish job")
+          for artifact in artifacts:
+              if artifact.name not in expected:
+                  raise SystemExit(f"{artifact.name} is not listed by PyPI")
+              record = expected[artifact.name]
+              digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+              if digest != record["digests"]["sha256"] or artifact.stat().st_size != record["size"]:
+                  raise SystemExit(f"PyPI digest or size mismatch for {artifact.name}")
+              print(f"verified {artifact.name} sha256={digest}")
+          print(f"PyPI metadata is visible for {project} {version}")
+      - name: Install the published package from public PyPI
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          python -m venv "$RUNNER_TEMP/pypi-smoke"
+          "$RUNNER_TEMP/pypi-smoke/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --index-url https://pypi.org/simple "research-repro-pack==${version}"
+          "$RUNNER_TEMP/pypi-smoke/bin/python" -c 'import os, researchpack; expected = os.environ["RELEASE_TAG"].removeprefix("v"); assert researchpack.__version__ == expected, (researchpack.__version__, expected); print(researchpack.__version__)'
