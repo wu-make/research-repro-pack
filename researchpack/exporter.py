@@ -161,13 +161,36 @@ def _sanitize_path_value(value: str, project_root: Path) -> str:
         return value
 
 
-def _sanitize_value(value: Any, project_root: Path, parent_key: str = "", redact_patterns: tuple[str, ...] = ()) -> Any:
+def _sanitize_value(
+    value: Any,
+    project_root: Path,
+    parent_key: str = "",
+    redact_patterns: tuple[str, ...] = (),
+    run_dir: Path | None = None,
+    store_root: Path | None = None,
+) -> Any:
     if isinstance(value, dict):
-        return {str(key): _sanitize_value(item, project_root, str(key).lower(), redact_patterns) for key, item in value.items()}
+        return {
+            str(key): _sanitize_value(
+                item,
+                project_root,
+                str(key).lower(),
+                redact_patterns,
+                run_dir,
+                store_root,
+            )
+            for key, item in value.items()
+        }
     if isinstance(value, list):
-        return [_sanitize_value(item, project_root, parent_key, redact_patterns) for item in value]
+        return [
+            _sanitize_value(item, project_root, parent_key, redact_patterns, run_dir, store_root)
+            for item in value
+        ]
     if isinstance(value, str):
-        text = redact_text(value, (), redact_patterns)
+        if run_dir is not None and store_root is not None:
+            text = _sanitize_text(value, project_root, run_dir, store_root, redact_patterns)
+        else:
+            text = redact_text(value, (), redact_patterns)
         if parent_key in _SANITIZE_PATH_KEYS or parent_key.endswith("_path"):
             return _sanitize_path_value(text, project_root)
         return text
@@ -195,7 +218,16 @@ def _sanitize_export(output: Path, project_root: Path, run_dir: Path, redact_pat
         try:
             if path.suffix.lower() == ".json":
                 value = json.loads(path.read_text(encoding="utf-8"))
-                write_json(path, _sanitize_value(value, project_root, redact_patterns=redact_patterns))
+                write_json(
+                    path,
+                    _sanitize_value(
+                        value,
+                        project_root,
+                        redact_patterns=redact_patterns,
+                        run_dir=run_dir,
+                        store_root=store_root,
+                    ),
+                )
             elif path.suffix.lower() == ".jsonl":
                 lines = []
                 for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -204,7 +236,19 @@ def _sanitize_export(output: Path, project_root: Path, run_dir: Path, redact_pat
                     except json.JSONDecodeError:
                         lines.append(_sanitize_text(line, project_root, run_dir, store_root, redact_patterns))
                     else:
-                        lines.append(json.dumps(_sanitize_value(value, project_root, redact_patterns=redact_patterns), ensure_ascii=False, separators=(",", ":")))
+                        lines.append(
+                            json.dumps(
+                                _sanitize_value(
+                                    value,
+                                    project_root,
+                                    redact_patterns=redact_patterns,
+                                    run_dir=run_dir,
+                                    store_root=store_root,
+                                ),
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                            )
+                        )
                 path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
             elif path.suffix.lower() in _TEXT_SUFFIXES:
                 text = path.read_text(encoding="utf-8", errors="replace")
