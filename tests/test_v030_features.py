@@ -113,6 +113,9 @@ class V030FeatureTests(unittest.TestCase):
             ).run()
             run = json.loads((Path(result["run_dir"]) / "run.json").read_text(encoding="utf-8"))
             self.assertTrue(run["timed_out"])
+            self.assertEqual(run["schema_version"], "0.2")
+            self.assertTrue(run["termination"]["attempted"])
+            self.assertTrue(run["termination"]["succeeded"])
             self.assertTrue(any("timeout" in warning.lower() for warning in run["warnings"]))
             self.assertLess(run["duration_seconds"], 8)
 

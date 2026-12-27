@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.0
+
+Released 2026-12-27.
+
+- Added a cross-platform CI matrix for Python 3.10–3.13 on Linux, Windows and macOS, plus package and wheel validation.
+- Added explicit process-tree termination results to each timed-out run, including the method, signals and success confirmation.
+- Added JSON manifest schema validation for current and legacy run records, exposed through the `validate` command and Dashboard.
+- Hardened R and MATLAB hooks against unescaped paths and values, and ensured temporary file handles are closed.
+- Added schema and termination status to reports, exports and Dashboard details.
+- Added regression coverage for schema compatibility, validation, hook safety and timeout results.
+
 ## v0.3.1
 
 Released 2026-12-26.

@@ -38,11 +38,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.2.0 source archive is also installable directly from GitHub when PyPI is
+The v0.4.0 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.2.0.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.0.zip
 ```
 
 Then run an experiment through the wrapper:
@@ -98,7 +98,21 @@ python -m researchpack export --project ./my-project --run RUN_ID --out ./repro_
 
 # Scan source and dependency files without running anything
 python -m researchpack snapshot --project ./my-project --out snapshot.json
+
+# Validate a recorded run manifest before sharing it
+python -m researchpack validate --project ./my-project --run RUN_ID
 ```
+
+## What v0.4.0 adds
+
+The package is still local-first, with a few safeguards that make a captured
+run easier to review and share. Every new manifest carries a checked schema
+version. A timed-out command records how its process tree was terminated and
+whether the operating system confirmed that it exited. The same status is
+visible in the report, export README and Dashboard. CI exercises the package
+on Linux, Windows and macOS across supported Python versions, while the R and
+MATLAB hooks escape values before writing JSONL evidence and close temporary
+files reliably.
 
 ## Project configuration
 
@@ -233,10 +247,10 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.3.1`. This release includes fixes for data
-export, sensitive-option parsing, runtime executable capture and dependency-file
-redaction. Native runtime coverage remains observational. Review warnings before
-treating a run as fully reproducible.
+The latest PyPI release is `v0.4.0`. It adds cross-platform validation, explicit
+timeout termination results and manifest schema checks on top of the v0.3.1
+data-export and redaction fixes. Native runtime coverage remains observational.
+Review warnings before treating a run as fully reproducible.
 
 ## Topics
 

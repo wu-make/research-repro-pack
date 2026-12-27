@@ -4,6 +4,7 @@ import html
 from pathlib import Path
 from typing import Any
 
+from .schema import validate_run_manifest
 from .utils import read_json, utc_now
 
 
@@ -21,6 +22,7 @@ def build_report(run_dir: Path) -> str:
     usage = read_json(run_dir / "data_usage.json", []) or []
     artifacts = read_json(run_dir / "artifacts.json", []) or []
     warnings = run.get("warnings", [])
+    schema_errors = validate_run_manifest(run)
     status = run.get("status", "unknown")
     status_class = "ok" if status == "succeeded" else "bad"
     data_rows = []
@@ -40,7 +42,10 @@ def build_report(run_dir: Path) -> str:
         f"<tr><td>{_esc(item.get('path'))}</td><td>{_esc(item.get('size'))}</td><td>{_esc(item.get('sha256'))}</td></tr>"
         for item in artifacts
     )
-    warning_html = "".join(f"<li>{_esc(item)}</li>" for item in warnings) or "<li>没有发现额外警告</li>"
+    report_warnings = list(warnings)
+    if schema_errors:
+        report_warnings.append("Run manifest schema validation failed: " + "; ".join(schema_errors))
+    warning_html = "".join(f"<li>{_esc(item)}</li>" for item in report_warnings) or "<li>没有发现额外警告</li>"
     platform_info = environment.get("platform", {})
     html_text = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Research Repro Pack report</title>
@@ -73,6 +78,8 @@ th { width: 220px; color: #52647c; } .scroll { overflow: auto; }
         ("结束时间", run.get("finished_at")),
         ("耗时（秒）", run.get("duration_seconds")),
         ("返回码", run.get("returncode")),
+        ("Schema", f"{run.get('schema_version')} · {'valid' if not schema_errors else 'invalid'}"),
+        ("终止结果", run.get("termination")),
         ("事件数", run.get("event_count")),
         ("数据候选数", run.get("data_candidate_count")),
         ("产物数", run.get("artifact_count")),

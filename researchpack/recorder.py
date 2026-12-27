@@ -14,6 +14,7 @@ from .environment import collect_dependency_files, collect_environment
 from .inventory import build_data_usage, source_inventory
 from .language_hooks import prepare_language_hooks
 from .models import RunConfig
+from .schema import CURRENT_RUN_SCHEMA_VERSION, validate_run_manifest
 from .utils import append_jsonl, load_jsonl, natural_path, parse_command_parameters, redact_command, redact_environment, redact_event, redact_text, relative_or_absolute, sensitive_values, sha256_file, utc_now, write_json
 
 
@@ -149,6 +150,15 @@ class RunRecorder:
         stderr_path = self.run_dir / "stderr.log"
         started = time.perf_counter()
         timed_out = False
+        termination = {
+            "requested": bool(self.config.timeout_seconds and self.config.timeout_seconds > 0),
+            "attempted": False,
+            "succeeded": False,
+            "method": None,
+            "root_pid": None,
+            "signals": [],
+            "error": None,
+        }
         try:
             command_to_run = self._native_trace_command(command)
             popen_kwargs: dict[str, Any] = {}
@@ -168,6 +178,7 @@ class RunRecorder:
                 bufsize=1,
                 **popen_kwargs,
             )
+            termination["root_pid"] = process.pid
             append_jsonl(self.run_dir / "runtime_events.jsonl", {
                 "event": "process_start",
                 "time": utc_now(),
@@ -195,7 +206,7 @@ class RunRecorder:
                 process.wait(timeout=self.config.timeout_seconds if self.config.timeout_seconds and self.config.timeout_seconds > 0 else None)
             except subprocess.TimeoutExpired:
                 timed_out = True
-                self._terminate_process_tree(process)
+                termination = self._terminate_process_tree(process)
             for thread in threads:
                 thread.join(timeout=5)
             if process.stdout is not None:
@@ -211,7 +222,7 @@ class RunRecorder:
             returncode = None
         duration = time.perf_counter() - started
         if timed_out:
-            append_jsonl(self.run_dir / "runtime_events.jsonl", {"event": "process_timeout", "time": utc_now(), "timeout_seconds": self.config.timeout_seconds})
+            append_jsonl(self.run_dir / "runtime_events.jsonl", {"event": "process_timeout", "time": utc_now(), "timeout_seconds": self.config.timeout_seconds, "termination": termination})
         events = [redact_event(event, self.redact_patterns) for event in load_jsonl(self.run_dir / "runtime_events.jsonl") if not self._event_is_internal(event)]
         events.extend(redact_event(event, self.redact_patterns) for event in self._native_trace_events() if not self._event_is_internal(event))
         data_usage = build_data_usage(events, self.project_root, self.config.max_hash_bytes)
@@ -222,9 +233,9 @@ class RunRecorder:
         write_json(self.run_dir / "artifacts.json", artifacts)
         write_json(self.run_dir / "parameters.json", parameters)
         write_json(self.run_dir / "metrics.json", metrics)
-        status = "succeeded" if returncode == 0 else "failed"
+        status = "succeeded" if returncode == 0 and not timed_out else "failed"
         result = {
-            "schema_version": "0.1",
+            "schema_version": CURRENT_RUN_SCHEMA_VERSION,
             "run_id": self.run_id,
             "status": status,
             "started_at": self.started_at,
@@ -232,6 +243,7 @@ class RunRecorder:
             "duration_seconds": round(duration, 3),
             "returncode": returncode,
             "timed_out": timed_out,
+            "termination": termination,
             "project_root": str(self.project_root),
             "command": safe_command,
             "run_dir": str(self.run_dir),
@@ -247,36 +259,61 @@ class RunRecorder:
             "language_hooks_enabled": bool(self.language_hooks.get("enabled")),
             "native_trace_requested": self.config.native_trace,
             "native_trace_available": bool(os.name != "nt" and shutil.which("strace")),
-            "warnings": self._warnings(returncode, events, environment, data_usage, timed_out),
+            "warnings": self._warnings(returncode, events, environment, data_usage, timed_out, termination),
         }
+        validation_errors = validate_run_manifest(result)
+        if validation_errors:
+            raise RuntimeError("invalid run manifest: " + "; ".join(validation_errors))
         write_json(self.run_dir / "run.json", result)
         return result
 
-    def _terminate_process_tree(self, process: subprocess.Popen) -> None:
-        """Terminate the process group created for the experiment."""
+    def _terminate_process_tree(self, process: subprocess.Popen) -> dict[str, Any]:
+        """Terminate the process group created for the experiment and report the result."""
+        result: dict[str, Any] = {
+            "requested": True,
+            "attempted": True,
+            "succeeded": False,
+            "method": "windows_taskkill" if os.name == "nt" else "posix_process_group",
+            "root_pid": process.pid,
+            "signals": [],
+            "error": None,
+        }
         if process.poll() is not None:
-            return
+            result["method"] = "already_exited"
+            result["succeeded"] = True
+            return result
         if os.name == "nt":
             try:
-                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False, timeout=10)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+                completed = subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False, timeout=10)
+                result["signals"] = ["taskkill"]
+                if completed.returncode != 0:
+                    result["error"] = (completed.stderr or b"").decode("utf-8", "replace")[-500:] if isinstance(completed.stderr, bytes) else str(completed.stderr or "")[-500:]
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                result["error"] = str(exc)
         else:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
+                result["signals"].append("SIGTERM")
                 process.wait(timeout=3)
             except (ProcessLookupError, subprocess.TimeoutExpired, OSError):
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
+                    result["signals"].append("SIGKILL")
                 except (ProcessLookupError, OSError):
-                    pass
+                    result["error"] = "unable to signal process group"
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             try:
                 process.kill()
-            except OSError:
-                pass
+                result["method"] = "root_process_kill_fallback"
+                result["signals"].append("process.kill")
+            except OSError as exc:
+                result["error"] = str(exc)
+        result["succeeded"] = process.poll() is not None
+        if not result["succeeded"] and not result["error"]:
+            result["error"] = "process remained alive after termination attempts"
+        return result
 
     def _event_is_internal(self, event: dict[str, Any]) -> bool:
         raw_path = event.get("path")
@@ -321,12 +358,14 @@ class RunRecorder:
             return []
         return events
 
-    def _warnings(self, returncode: int | None, events: list[dict[str, Any]], environment: dict[str, Any], data_usage: list[dict[str, Any]], timed_out: bool = False) -> list[str]:
+    def _warnings(self, returncode: int | None, events: list[dict[str, Any]], environment: dict[str, Any], data_usage: list[dict[str, Any]], timed_out: bool = False, termination: dict[str, Any] | None = None) -> list[str]:
         warnings: list[str] = []
         if returncode != 0:
             warnings.append("The command returned a non-zero exit code.")
         if timed_out:
             warnings.append(f"The command exceeded the timeout of {self.config.timeout_seconds} seconds and its process tree was terminated.")
+            if termination and not termination.get("succeeded"):
+                warnings.append("The process termination attempt did not confirm that the root process exited.")
         if not any(event.get("event") == "file_access" for event in events):
             warnings.append("No file access was observed. The process may be non-Python, use a native loader, or finish before the hook loaded.")
         if environment.get("git", {}).get("dirty"):

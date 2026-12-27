@@ -31,7 +31,10 @@ if (nzchar(.researchpack_original_profile) && file.exists(.researchpack_original
 .researchpack_escape <- function(x) {
   x <- as.character(x)
   x <- gsub("\\\\", "\\\\\\\\", x)
-  gsub('"', '\\\\"', x, fixed = TRUE)
+  x <- gsub('"', '\\\\"', x, fixed = TRUE)
+  x <- gsub("\\r", "\\\\r", x, fixed = TRUE)
+  x <- gsub("\\n", "\\\\n", x, fixed = TRUE)
+  gsub("\\t", "\\\\t", x, fixed = TRUE)
 }
 .researchpack_emit <- function(event, path = "", mode = "", api = "R") {
   if (!nzchar(.researchpack_run_dir)) return(invisible(NULL))
@@ -40,9 +43,13 @@ if (nzchar(.researchpack_original_profile) && file.exists(.researchpack_original
                   .researchpack_escape(format(Sys.time(), tz = "UTC", usetz = TRUE)),
                   Sys.getpid(), .researchpack_escape(event), .researchpack_escape(path),
                   .researchpack_escape(mode), .researchpack_escape(api))
-  con <- base::file(target, open = "a")
-  base::writeLines(line, con)
-  base::close(con)
+  con <- NULL
+  tryCatch({
+    con <- base::file(target, open = "a")
+    base::writeLines(line, con)
+  }, finally = {
+    if (!is.null(con)) base::close(con)
+  })
   invisible(NULL)
 }
 .researchpack_log <- function(path, mode = "r", api = "R") {
@@ -100,7 +107,14 @@ if ~isempty(run_dir)
     target = fullfile(run_dir, 'runtime_events.jsonl');
     fid = builtin('fopen', target, 'a');
     if fid >= 0
-        fprintf(fid, '{"time":"%s","pid":%d,"event":"process_start","path":"%s","mode":"","api":"MATLAB"}\n', datestr(now, 31), feature('getpid'), strrep(pwd, '\', '\\'));
+        pid_value = 0;
+        try
+            pid_value = feature('getpid');
+        catch
+        end
+        safe_pwd = strrep(pwd, '\', '\\');
+        safe_pwd = strrep(safe_pwd, '"', '\\"');
+        fprintf(fid, '{"time":"%s","pid":%d,"event":"process_start","path":"%s","mode":"","api":"MATLAB"}\n', datestr(now, 31), pid_value, safe_pwd);
         builtin('fclose', fid);
     end
 end
@@ -125,11 +139,19 @@ if fid >= 0
     end
     matlab_root = matlabroot;
     if ~isempty(matlab_root) && strncmpi(path_text, matlab_root, length(matlab_root))
+        builtin('fclose', fid);
         return
     end
     safe_path = strrep(path_text, '\', '\\');
     safe_path = strrep(safe_path, '"', '\\"');
-    fprintf(fid, '{"time":"%s","pid":%d,"event":"file_access","path":"%s","mode":"%s","api":"MATLAB:fopen"}\n', datestr(now, 31), feature('getpid'), safe_path, char(mode_value));
+    safe_mode = strrep(char(mode_value), '\', '\\');
+    safe_mode = strrep(safe_mode, '"', '\\"');
+    pid_value = 0;
+    try
+        pid_value = feature('getpid');
+    catch
+    end
+    fprintf(fid, '{"time":"%s","pid":%d,"event":"file_access","path":"%s","mode":"%s","api":"MATLAB:fopen"}\n', datestr(now, 31), pid_value, safe_path, safe_mode);
     builtin('fclose', fid);
 end
 end
