@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.8 source archive is also installable directly from GitHub when PyPI is
+The v0.4.9 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.8.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.9.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -79,8 +79,17 @@ researchpack audit-dependencies --project . --strict --json
 ```
 
 The scanner uses the OSV public API, records the queried dependency versions and
-fails on advisories or unavailable security queries. It has no extra runtime
-dependency, so the same command can be used locally and in CI.
+fails on advisories or unavailable security queries. Optional dependencies in
+`pyproject.toml` are included automatically. Extra requirement files can be
+selected explicitly, and `--include-installed` adds the current environment's
+transitive distributions:
+
+```bash
+researchpack audit-dependencies --project . --dependency-file requirements-dev.txt --include-installed --strict --json
+```
+
+It has no extra runtime dependency, so the same command can be used locally and
+in CI.
 
 Then run an experiment through the wrapper:
 
@@ -132,6 +141,9 @@ python -m researchpack export --project ./my-project --run RUN_ID --out ./repro_
 
 # Export source and data files explicitly when policy allows it
 python -m researchpack export --project ./my-project --run RUN_ID --out ./repro_package --include-data --zip
+
+# Create a sharing-oriented export with local paths and secret-like text redacted
+python -m researchpack export --project ./my-project --run RUN_ID --out ./sanitized_package --sanitize
 
 # Scan source and dependency files without running anything
 python -m researchpack snapshot --project ./my-project --out snapshot.json
@@ -272,6 +284,7 @@ These calls are no-ops when the script is run normally outside Research Repro Pa
 - Source is copied into an export package only when requested by the export command.
 - Data and model files are not copied by default.
 - File hashes and absolute paths can still reveal sensitive information. Review `report.html` and the JSON files before sharing.
+- `export --sanitize` replaces recorded local and external paths with placeholders, redacts secret-like fields in copied text, and keeps a `skipped_files` audit list in `source_manifest.json`.
 - A package is evidence for reproduction. It does not prove that an experiment is scientifically valid or that every native loader was observed.
 
 ## Test with the included suite
@@ -284,7 +297,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.8`. It adds repeatable dependency security and
+The latest PyPI release is `v0.4.9`. It adds repeatable dependency security and
 PyPI mirror diagnostics on top of the v0.4.4 protection that prevents project
 scans and exports from following symbolic links outside the project. It retains
 the v0.4.2 explicit public-index install guidance, v0.4.1 release preflight and

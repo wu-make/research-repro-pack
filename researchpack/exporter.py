@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import json
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -9,7 +11,7 @@ from typing import Any
 from .inventory import DATA_SUFFIXES, IGNORE_DIRS, SOURCE_SUFFIXES
 from .report import write_report
 from .schema import validate_run_manifest
-from .utils import read_json, sha256_file, utc_now, write_json
+from .utils import read_json, redact_text, sha256_file, utc_now, write_json
 
 
 EXPORT_IGNORE_DIRS = IGNORE_DIRS | {
@@ -18,6 +20,10 @@ EXPORT_IGNORE_DIRS = IGNORE_DIRS | {
 }
 EXPORT_DATA_DIRS = {"data", "datasets", "models", "weights", "checkpoints"}
 SOURCE_CODE_SUFFIXES = SOURCE_SUFFIXES - {".json", ".txt", ".ipynb"}
+_SANITIZE_PATH_KEYS = {"path", "project_root", "store_root", "cwd", "root", "python_executable", "command_executable", "profile", "startup"}
+_TEXT_SUFFIXES = SOURCE_SUFFIXES | {".log", ".html", ".jsonl", ".sh", ".ps1"}
+_WINDOWS_PATH_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:\\[^\\/:*?\"<>|\r\n]+(?:\\[^\\/:*?\"<>|\r\n]+)*)")
+_POSIX_PATH_RE = re.compile(r"(?<![<:\w])/(?:[^/\s\"'<>]+/)+[^/\s\"'<>]+")
 
 
 def _should_copy_source(path: Path) -> bool:
@@ -47,8 +53,9 @@ def _copy_project_files(
     max_hash_bytes: int,
     max_total_bytes: int = 200 * 1024 * 1024,
     excluded_path: Path | None = None,
-) -> list[dict[str, Any]]:
+) -> dict[str, list[dict[str, Any]]]:
     copied: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
     total_bytes = 0
     destination.mkdir(parents=True, exist_ok=True)
     ignored_dirs = EXPORT_IGNORE_DIRS - EXPORT_DATA_DIRS if include_data else EXPORT_IGNORE_DIRS
@@ -73,9 +80,12 @@ def _copy_project_files(
         ]
         for name in names:
             source = Path(directory) / name
+            candidate = _should_copy_source(source) or (include_data and _should_copy_data(source))
             if source.is_symlink():
+                if candidate:
+                    skipped.append({"path": source.relative_to(project_root).as_posix(), "reason": "symlink"})
                 continue
-            if not (_should_copy_source(source) or (include_data and _should_copy_data(source))):
+            if not candidate:
                 continue
             try:
                 relative = source.relative_to(project_root)
@@ -83,16 +93,22 @@ def _copy_project_files(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 file_size = source.stat().st_size
                 if file_size > 25 * 1024 * 1024 and not include_data:
+                    skipped.append({"path": relative.as_posix(), "size": file_size, "reason": "source_file_too_large_without_include_data"})
                     continue
                 if total_bytes + file_size > max_total_bytes:
+                    skipped.append({"path": relative.as_posix(), "size": file_size, "reason": "export_size_cap"})
                     continue
                 shutil.copy2(source, target)
                 digest, mode, size = sha256_file(target, max_hash_bytes)
                 total_bytes += file_size
                 copied.append({"path": relative.as_posix(), "size": size, "sha256": digest, "hash_mode": mode})
-            except OSError:
+            except OSError as exc:
+                skipped.append({"path": source.relative_to(project_root).as_posix(), "reason": "copy_error", "error": str(exc)[:500]})
                 continue
-    return sorted(copied, key=lambda item: item["path"].lower())
+    return {
+        "files": sorted(copied, key=lambda item: item["path"].lower()),
+        "skipped": sorted(skipped, key=lambda item: item["path"].lower()),
+    }
 
 
 def _quote_posix(value: str) -> str:
@@ -132,7 +148,81 @@ def _portable_command(command: list[str], project_root: Path) -> list[str]:
     return result
 
 
-def export_run(project_root: Path, run_dir: Path, output: Path, include_source: bool = True, include_data: bool = False, as_zip: bool = False) -> Path:
+def _sanitize_path_value(value: str, project_root: Path) -> str:
+    try:
+        candidate = Path(value)
+        if not candidate.is_absolute():
+            return value
+        try:
+            return "<project-root>/" + candidate.resolve().relative_to(project_root).as_posix()
+        except (OSError, ValueError):
+            return "<external-path>"
+    except (OSError, ValueError):
+        return value
+
+
+def _sanitize_value(value: Any, project_root: Path, parent_key: str = "", redact_patterns: tuple[str, ...] = ()) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _sanitize_value(item, project_root, str(key).lower(), redact_patterns) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_value(item, project_root, parent_key, redact_patterns) for item in value]
+    if isinstance(value, str):
+        text = redact_text(value, (), redact_patterns)
+        if parent_key in _SANITIZE_PATH_KEYS or parent_key.endswith("_path"):
+            return _sanitize_path_value(text, project_root)
+        return text
+    return value
+
+
+def _sanitize_text(text: str, project_root: Path, run_dir: Path, store_root: Path, redact_patterns: tuple[str, ...]) -> str:
+    result = redact_text(text, (), redact_patterns)
+    for original, replacement in (
+        (str(project_root), "<project-root>"),
+        (str(run_dir), "<run-dir>"),
+        (str(store_root), "<store-root>"),
+    ):
+        result = result.replace(original, replacement)
+    result = _WINDOWS_PATH_RE.sub("<external-path>", result)
+    result = _POSIX_PATH_RE.sub(lambda match: match.group(0) if match.group(0).startswith(("/report/", "/api/")) else "<external-path>", result)
+    return result
+
+
+def _sanitize_export(output: Path, project_root: Path, run_dir: Path, redact_patterns: tuple[str, ...]) -> None:
+    store_root = run_dir.parent.parent
+    for path in output.rglob("*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            if path.suffix.lower() == ".json":
+                value = json.loads(path.read_text(encoding="utf-8"))
+                write_json(path, _sanitize_value(value, project_root, redact_patterns=redact_patterns))
+            elif path.suffix.lower() == ".jsonl":
+                lines = []
+                for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    try:
+                        value = json.loads(line)
+                    except json.JSONDecodeError:
+                        lines.append(_sanitize_text(line, project_root, run_dir, store_root, redact_patterns))
+                    else:
+                        lines.append(json.dumps(_sanitize_value(value, project_root, redact_patterns=redact_patterns), ensure_ascii=False, separators=(",", ":")))
+                path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+            elif path.suffix.lower() in _TEXT_SUFFIXES:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                path.write_text(_sanitize_text(text, project_root, run_dir, store_root, redact_patterns), encoding="utf-8")
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+
+
+def export_run(
+    project_root: Path,
+    run_dir: Path,
+    output: Path,
+    include_source: bool = True,
+    include_data: bool = False,
+    as_zip: bool = False,
+    sanitize: bool = False,
+    redact_patterns: tuple[str, ...] = (),
+) -> Path:
     project_root = project_root.resolve()
     output = output.resolve()
     if output == project_root or project_root.is_relative_to(output):
@@ -154,14 +244,14 @@ def export_run(project_root: Path, run_dir: Path, output: Path, include_source: 
             shutil.copy2(source, output / name)
     report = write_report(run_dir)
     shutil.copy2(report, output / "report.html")
-    copied = _copy_project_files(
+    copied_result = _copy_project_files(
         project_root,
         output / "source",
         include_data,
         int(config.get("max_hash_bytes", 1_073_741_824)),
         excluded_path=output if output_inside_project else None,
-    ) if include_source else []
-    write_json(output / "source_manifest.json", {"copied_at": utc_now(), "include_source": include_source, "include_data": include_data, "max_default_source_bytes": 200 * 1024 * 1024, "files": copied})
+    ) if include_source else {"files": [], "skipped": []}
+    write_json(output / "source_manifest.json", {"copied_at": utc_now(), "include_source": include_source, "include_data": include_data, "max_default_source_bytes": 200 * 1024 * 1024, "files": copied_result["files"], "skipped_files": copied_result["skipped"]})
     portable_command = _portable_command(list(run.get("command", [])), project_root)
     _reproduce_scripts(output, portable_command)
     environment = read_json(output / "environment.json", {}) or {}
@@ -189,7 +279,11 @@ This package was generated by Research Repro Pack.
 
 The data file hashes are evidence of what was used. Restore matching data files before running the reproduction script. Review `report.html` and the warnings before treating the result as reproducible.
 """
+    if sanitize:
+        readme = readme.replace("This package was generated by Research Repro Pack.", "This package was generated by Research Repro Pack with metadata sanitization enabled.")
     (output / "README.md").write_text(readme, encoding="utf-8")
+    if sanitize:
+        _sanitize_export(output, project_root, run_dir, redact_patterns)
     if as_zip:
         archive = output.with_suffix(".zip")
         if archive.exists():

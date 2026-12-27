@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.9
+
+- Expand OSV scanning to optional project dependencies and explicitly selected requirements files.
+- Add an opt-in scan of installed transitive distributions.
+- Add `export --sanitize` for local path and secret-like text redaction.
+- Record skipped export files and reasons in `source_manifest.json`.
+
 ## v0.4.8
 
 - Prevent exports written inside a project from recursively copying themselves.

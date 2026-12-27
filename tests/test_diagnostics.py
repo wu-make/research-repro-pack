@@ -123,6 +123,42 @@ class SecurityAuditTests(unittest.TestCase):
         expected = sys.version_info[:2] < (3, 11)
         self.assertEqual(_marker_applies("tomli>=2.0; python_version < '3.11'"), expected)
 
+    def test_security_audit_includes_optional_and_selected_requirement_files(self):
+        root = self._project(["tomli>=2.0"])
+        (root / "pyproject.toml").write_text(
+            "[project]\nname = 'fixture'\nversion = '1.0.0'\ndependencies = ['tomli>=2.0']\n[project.optional-dependencies]\ndev = ['pytest>=8']\n",
+            encoding="utf-8",
+        )
+        (root / "requirements-extra.txt").write_text("requests>=2\n# comment\n", encoding="utf-8")
+        with patch("researchpack.security._installed_version", return_value="1.0.0"):
+            report = audit_dependencies(
+                root,
+                dependency_files=["requirements-extra.txt"],
+                query=lambda name, version: {"vulns": []},
+                attempts=1,
+            )
+        names = {item["name"] for item in report["dependencies"]}
+        self.assertEqual(names, {"tomli", "pytest", "requests"})
+        self.assertTrue(any("optional-dependencies" in source for source in report["declaration_sources"]))
+        requests = next(item for item in report["dependencies"] if item["name"] == "requests")
+        self.assertEqual(requests["sources"], ["requirements-extra.txt"])
+
+    def test_security_audit_can_include_installed_distributions(self):
+        root = self._project([])
+        with patch("researchpack.security._installed_distributions", return_value={"requests": "2.32.0"}):
+            report = audit_dependencies(root, include_installed=True, query=lambda name, version: {"vulns": []}, attempts=1)
+        self.assertEqual(report["status"], "pass")
+        self.assertTrue(report["include_installed"])
+        self.assertEqual(report["dependencies"][0]["sources"], ["installed-environment"])
+
+    def test_security_audit_follows_requirement_includes_inside_project(self):
+        root = self._project([])
+        (root / "base.txt").write_text("requests>=2\n", encoding="utf-8")
+        (root / "requirements-extra.txt").write_text("-r base.txt\n", encoding="utf-8")
+        with patch("researchpack.security._installed_version", return_value="2.0.0"):
+            report = audit_dependencies(root, dependency_files=["requirements-extra.txt"], query=lambda name, version: {"vulns": []}, attempts=1)
+        self.assertEqual(report["dependencies"][0]["sources"], ["base.txt"])
+
 
 if __name__ == "__main__":
     unittest.main()

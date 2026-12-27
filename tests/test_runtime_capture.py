@@ -30,6 +30,35 @@ class RuntimeCaptureTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 export_run(root, Path(result["run_dir"]), root)
 
+    def test_export_manifest_records_skipped_large_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            (root / "script.py").write_text("print('ok')\n", encoding="utf-8")
+            with (root / "large.py").open("wb") as stream:
+                stream.seek(25 * 1024 * 1024)
+                stream.write(b"x")
+            result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
+            output = Path(directory) / "package"
+            export_run(root, Path(result["run_dir"]), output)
+            manifest = json.loads((output / "source_manifest.json").read_text(encoding="utf-8"))
+            skipped = {item["path"]: item["reason"] for item in manifest["skipped_files"]}
+            self.assertEqual(skipped["large.py"], "source_file_too_large_without_include_data")
+
+    def test_sanitized_export_redacts_paths_and_source_secrets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            (root / "script.py").write_text("API_TOKEN = 'raw-source-secret'\nexternal_path = '/home/researcher/private/data.csv'\nprint('ok')\n", encoding="utf-8")
+            result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
+            output = Path(directory) / "package"
+            export_run(root, Path(result["run_dir"]), output, sanitize=True)
+            text = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in output.rglob("*") if path.is_file())
+            self.assertNotIn(str(root), text)
+            self.assertNotIn("raw-source-secret", text)
+            self.assertNotIn("/home/researcher/private/data.csv", text)
+            self.assertIn("<project-root>", text)
+
     def test_symlinked_project_files_are_not_copied_or_read(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"

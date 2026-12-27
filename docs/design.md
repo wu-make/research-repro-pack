@@ -35,3 +35,5 @@ Role labels such as `training_candidate` are path-based review hints. An experim
 ## Privacy boundary
 
 The default export excludes data, model weights, cache directories and generated output directories. It includes source and small configuration files within a 200 MB safety cap. `--include-data` is an explicit opt-in and should be used only after checking the repository's sharing policy.
+
+`export --sanitize` creates a sharing-oriented variant. Recorded project, run and external paths are replaced with placeholders, secret-like fields in copied text are redacted, and files skipped by export limits are listed in `source_manifest.json`.

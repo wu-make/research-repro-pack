@@ -55,6 +55,8 @@ def _build_parser() -> argparse.ArgumentParser:
     export.add_argument("--out", required=True, help="输出目录路径")
     export.add_argument("--no-source", action="store_true")
     export.add_argument("--include-data", action="store_true", help="复制可识别的数据文件，默认不复制隐私或大文件")
+    export.add_argument("--sanitize", action="store_true", help="导出时脱敏本机路径、凭据字段和文本配置")
+    export.add_argument("--redact-name", action="append", default=[], metavar="NAME", help="脱敏模式下额外按名称匹配的字段，可重复使用")
     export.add_argument("--zip", action="store_true", help="额外生成 zip 文件")
 
     report = commands.add_parser("report", help="重新生成某次运行的 HTML 审计报告")
@@ -84,6 +86,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
     security = commands.add_parser("audit-dependencies", help="通过 OSV 扫描项目直接依赖")
     security.add_argument("--project", default=".")
+    security.add_argument("--dependency-file", action="append", default=[], metavar="PATH", help="额外扫描的 requirements 文件，可重复使用")
+    security.add_argument("--include-installed", action="store_true", help="额外扫描当前环境中已安装的传递依赖")
     security.add_argument("--json", action="store_true")
     security.add_argument("--strict", action="store_true", help="发现漏洞或扫描错误时返回失败")
     return parser
@@ -152,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             project = natural_path(args.project)
             if not project.is_dir():
                 raise FileNotFoundError(f"项目目录不存在 {project}")
-            report = audit_dependencies(project)
+            report = audit_dependencies(project, dependency_files=args.dependency_file, include_installed=args.include_installed)
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 1 if args.strict and report.get("status") != "pass" else 0
         project = natural_path(args.project)
@@ -209,7 +213,16 @@ def main(argv: list[str] | None = None) -> int:
             _print_json(rows)
             return 0
         if args.command == "export":
-            result = export_run(project, _run_dir(store, args.run), natural_path(args.out), include_source=not args.no_source, include_data=args.include_data, as_zip=args.zip)
+            result = export_run(
+                project,
+                _run_dir(store, args.run),
+                natural_path(args.out),
+                include_source=not args.no_source,
+                include_data=args.include_data,
+                as_zip=args.zip,
+                sanitize=args.sanitize,
+                redact_patterns=_configured_redact_names(project_config, args.redact_name),
+            )
             print(result)
             return 0
         if args.command == "report":
