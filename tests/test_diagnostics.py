@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from researchpack.diagnostics import diagnose_pypi, normalize_index_url
+from researchpack.security import _marker_applies, audit_dependencies
+
+
+class DiagnosticsTests(unittest.TestCase):
+    def test_index_normalization_removes_credentials(self):
+        self.assertEqual(normalize_index_url("https://user:password@example.test/simple"), "https://example.test/simple/")
+
+    def test_pypi_diagnostic_detects_stale_mirror(self):
+        def fetch_json(url):
+            return {"releases": {"0.4.4": [], "0.4.3": [], "0.4.2": []}}
+
+        def fetch_text(url):
+            return '<a href="research_repro_pack-0.4.2-py3-none-any.whl">research_repro_pack-0.4.2-py3-none-any.whl</a>'
+
+        report = diagnose_pypi(
+            index_url="https://mirror.example/simple/",
+            fetch_json=fetch_json,
+            fetch_text=fetch_text,
+        )
+        self.assertEqual(report["public_latest"], "0.4.4")
+        self.assertEqual(report["selected_latest"], "0.4.2")
+        self.assertTrue(report["mirror_stale"])
+        self.assertEqual(report["status"], "stale")
+
+    def test_pypi_diagnostic_accepts_current_public_index(self):
+        def fetch_json(url):
+            return {"releases": {"0.4.4": [], "0.4.3": []}}
+
+        def fetch_text(url):
+            return '<a href="research-repro-pack-0.4.4.tar.gz">research-repro-pack-0.4.4.tar.gz</a>'
+
+        report = diagnose_pypi(index_url="https://pypi.org/simple", fetch_json=fetch_json, fetch_text=fetch_text)
+        self.assertEqual(report["selected_latest"], "0.4.4")
+        self.assertFalse(report["mirror_stale"])
+        self.assertTrue(report["using_public_index"])
+
+
+class SecurityAuditTests(unittest.TestCase):
+    def _project(self, dependencies: list[str]) -> Path:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / "pyproject.toml").write_text(
+            "[project]\nname = 'fixture'\nversion = '1.0.0'\ndependencies = " + repr(dependencies).replace("'", '"') + "\n",
+            encoding="utf-8",
+        )
+        return root
+
+    def test_security_audit_passes_without_advisories(self):
+        root = self._project(["tomli>=2.0"])
+        with patch("researchpack.security._installed_version", return_value="2.5.0"):
+            report = audit_dependencies(root, query=lambda name, version: {"vulns": []}, attempts=1)
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["dependencies"][0]["installed_version"], "2.5.0")
+
+    def test_security_audit_fails_on_advisory(self):
+        root = self._project(["tomli>=2.0"])
+        with patch("researchpack.security._installed_version", return_value="2.0.1"):
+            report = audit_dependencies(
+                root,
+                query=lambda name, version: {"vulns": [{"id": "OSV-TEST", "summary": "fixture advisory"}]},
+                attempts=1,
+            )
+        self.assertEqual(report["status"], "fail")
+        self.assertEqual(report["vulnerabilities"][0]["id"], "OSV-TEST")
+
+    def test_security_audit_respects_python_version_markers(self):
+        expected = sys.version_info[:2] < (3, 11)
+        self.assertEqual(_marker_applies("tomli>=2.0; python_version < '3.11'"), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

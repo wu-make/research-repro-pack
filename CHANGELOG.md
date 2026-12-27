@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.5
+
+Released 2026-12-27.
+
+- Added a repeatable OSV direct-dependency audit command with strict CI mode.
+- Added `diagnose-pypi` to compare the effective pip index with public PyPI and identify stale mirrors.
+- Added cross-platform regression tests and CI artifact reports for both diagnostics.
+
 ## v0.4.4
 
 Released 2026-12-27.

@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.4 source archive is also installable directly from GitHub when PyPI is
+The v0.4.5 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.4.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.5.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -61,6 +61,26 @@ python -m pip install --no-cache-dir --index-url https://pypi.org/simple researc
 
 The package cannot control a mirror's cache or synchronization schedule. The
 public PyPI index is the release source of record.
+
+For a machine-level diagnosis, compare the configured index with public PyPI:
+
+```bash
+researchpack diagnose-pypi --json
+```
+
+The report lists the effective index, latest versions seen by each index and a
+safe public-index installation command. Add `--strict` in automation when a
+stale mirror should fail the check.
+
+Run the dependency security scan against the project's direct dependencies:
+
+```bash
+researchpack audit-dependencies --project . --strict --json
+```
+
+The scanner uses the OSV public API, records the queried dependency versions and
+fails on advisories or unavailable security queries. It has no extra runtime
+dependency, so the same command can be used locally and in CI.
 
 Then run an experiment through the wrapper:
 
@@ -264,10 +284,11 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.4`. It prevents project scans and exports from
-following symbolic links outside the project, while retaining the v0.4.2
-explicit public-index install guidance, v0.4.1 release preflight and public-
-artifact verification, and v0.4.0 cross-platform validation. Release
+The latest PyPI release is `v0.4.5`. It adds repeatable dependency security and
+PyPI mirror diagnostics on top of the v0.4.4 protection that prevents project
+scans and exports from following symbolic links outside the project. It retains
+the v0.4.2 explicit public-index install guidance, v0.4.1 release preflight and
+public-artifact verification, and v0.4.0 cross-platform validation. Release
 installation verification retries while the public PyPI simple index propagates.
 Native runtime coverage remains observational.
 Review warnings before treating a run as fully reproducible.

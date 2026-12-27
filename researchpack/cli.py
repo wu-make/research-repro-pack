@@ -15,6 +15,8 @@ from .models import RunConfig
 from .recorder import RunRecorder
 from .report import write_report
 from .schema import validate_run_manifest
+from .diagnostics import diagnose_pypi, format_diagnostic
+from .security import audit_dependencies
 from .utils import natural_path, read_json, write_json
 
 
@@ -72,6 +74,18 @@ def _build_parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="在项目中写入一个最小配置文件")
     _common(init)
     init.add_argument("--force", action="store_true")
+
+    mirror = commands.add_parser("diagnose-pypi", help="诊断当前 PyPI 镜像是否落后于公共 PyPI")
+    mirror.add_argument("--project", default="research-repro-pack")
+    mirror.add_argument("--index-url", default=None)
+    mirror.add_argument("--public-index-url", default="https://pypi.org/simple/")
+    mirror.add_argument("--json", action="store_true")
+    mirror.add_argument("--strict", action="store_true", help="镜像落后或网络错误时返回失败")
+
+    security = commands.add_parser("audit-dependencies", help="通过 OSV 扫描项目直接依赖")
+    security.add_argument("--project", default=".")
+    security.add_argument("--json", action="store_true")
+    security.add_argument("--strict", action="store_true", help="发现漏洞或扫描错误时返回失败")
     return parser
 
 
@@ -130,6 +144,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "diagnose-pypi":
+            report = diagnose_pypi(args.project, args.index_url, args.public_index_url)
+            print(json.dumps(report, ensure_ascii=False, indent=2) if args.json else format_diagnostic(report))
+            return 1 if args.strict and report.get("status") != "ok" else 0
+        if args.command == "audit-dependencies":
+            project = natural_path(args.project)
+            if not project.is_dir():
+                raise FileNotFoundError(f"项目目录不存在 {project}")
+            report = audit_dependencies(project)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 1 if args.strict and report.get("status") != "pass" else 0
         project = natural_path(args.project)
         if not project.is_dir():
             raise FileNotFoundError(f"项目目录不存在 {project}")
