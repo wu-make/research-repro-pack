@@ -161,7 +161,7 @@ run easier to review and share. Every new manifest carries a checked schema
 version. A timed-out command records how its process tree was terminated and
 whether the operating system confirmed that it exited. The same status is
 visible in the report, export README and Dashboard. CI exercises the package
-on Linux, Windows and macOS across supported Python versions, while the R and
+on Ubuntu, Windows and macOS 15 Intel across Python 3.10–3.14, while the R and
 MATLAB hooks escape values before writing JSONL evidence and close temporary
 files reliably.
 
@@ -313,8 +313,8 @@ skip symbolic links and junctions outside the project. It retains
 the v0.4.2 explicit public-index install guidance, v0.4.1 release preflight and
 public-artifact verification, and v0.4.0 cross-platform validation. The mirror
 diagnostic distinguishes a stale regional mirror from short-lived public-index
-propagation. Release
-installation verification retries while the public PyPI simple index propagates.
+propagation. Release installation verification retries while the public PyPI
+simple index propagates.
 Native runtime coverage remains observational.
 Review warnings before treating a run as fully reproducible.
 

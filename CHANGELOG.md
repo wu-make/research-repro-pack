@@ -7,6 +7,7 @@
 - Preserve common R, MATLAB, Julia, Rust, Go, Java, Node, .NET and native-build manifests and lock files.
 - Capture safe `--version` output for recognized non-Python runtimes without executing arbitrary experiment binaries.
 - Keep MATLAB `.mlx` containers byte-for-byte intact during sanitized exports.
+- Use the available `macos-15-intel` GitHub runner label so macOS validation is not lost to the ARM runner capacity queue.
 
 ## v0.4.11
 
