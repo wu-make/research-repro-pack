@@ -48,31 +48,32 @@ def _requirement_lines(path: Path, project_root: Path, seen: set[Path] | None = 
         return []
     seen.add(path)
     result: list[tuple[str, str]] = []
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if " #" in line:
-            line = line.split(" #", 1)[0].strip()
-        if line.startswith(("-r ", "--requirement ", "-c ", "--constraint ")):
-            _, target = line.split(None, 1)
-            child = (path.parent / target.strip()).resolve()
-            if not child.is_relative_to(project_root) or not child.is_file():
-                raise ValueError(f"included dependency file must exist inside the project root: {target}")
-            result.extend(_requirement_lines(child, project_root, seen))
-            continue
-        if line.startswith(("--index-url ", "--extra-index-url ", "--find-links ", "--trusted-host ")):
-            continue
-        if line in {"-r", "--requirement", "-c", "--constraint"}:
-            continue
-        if line.startswith("-e "):
-            line = line[3:].strip()
-        if line.startswith(("git+", "hg+", "svn+", "bzr+", "http://", "https://")):
-            match = _EGG_NAME.search(line)
-            if not match:
+    with path.open("r", encoding="utf-8", errors="replace") as stream:
+        for raw in stream:
+            line = raw.strip()
+            if not line or line.startswith("#"):
                 continue
-            line = match.group(1)
-        result.append((line, path.relative_to(project_root).as_posix()))
+            if " #" in line:
+                line = line.split(" #", 1)[0].strip()
+            if line.startswith(("-r ", "--requirement ", "-c ", "--constraint ")):
+                _, target = line.split(None, 1)
+                child = (path.parent / target.strip()).resolve()
+                if not child.is_relative_to(project_root) or not child.is_file():
+                    raise ValueError(f"included dependency file must exist inside the project root: {target}")
+                result.extend(_requirement_lines(child, project_root, seen))
+                continue
+            if line.startswith(("--index-url ", "--extra-index-url ", "--find-links ", "--trusted-host ")):
+                continue
+            if line in {"-r", "--requirement", "-c", "--constraint"}:
+                continue
+            if line.startswith("-e "):
+                line = line[3:].strip()
+            if line.startswith(("git+", "hg+", "svn+", "bzr+", "http://", "https://")):
+                match = _EGG_NAME.search(line)
+                if not match:
+                    continue
+                line = match.group(1)
+            result.append((line, path.relative_to(project_root).as_posix()))
     return result
 
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.17
+
+- Redact escaped quotes inside JSON/TOML/YAML secret values without leaving the value tail behind.
+- Stream requirements files during dependency declaration parsing to keep memory usage bounded.
+
 ## v0.4.16
 
 - Make POSIX reproduction scripts compatible with BSD/macOS `dirname` and add real shell execution coverage.

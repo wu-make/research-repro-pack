@@ -34,6 +34,11 @@ class V030FeatureTests(unittest.TestCase):
             redact_text('API_TOKEN=abc123 password=\'raw secret\' "token": "json-secret" https://user:pass@example.invalid/org/path'),
             'API_TOKEN=<redacted> password=<redacted> "token": <redacted> https://<redacted>@example.invalid/org/path',
         )
+        escaped = json.dumps({"api_token": 'raw"secret'})
+        safe_escaped = redact_text(escaped)
+        self.assertEqual(safe_escaped, '{"api_token": <redacted>}')
+        self.assertNotIn("raw", safe_escaped)
+        self.assertNotIn("secret", safe_escaped)
 
     def test_include_data_copies_data_directories_only_when_requested(self):
         with tempfile.TemporaryDirectory() as directory:

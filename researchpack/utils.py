@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-SECRET_KEY_RE = re.compile(r"(pass(word)?|token|secret|api[_-]?key|private|credential|auth|cookie)", re.I)
+SECRET_KEY_RE = re.compile(r"(?:pass(?:word)?|token|secret|api[_-]?key|private|credential|auth|cookie)", re.I)
 REDACTED = "<redacted>"
 _URL_CREDENTIAL_RE = re.compile(r"(?P<prefix>https?://)(?P<userinfo>[^/\s@]+)@", re.I)
 _XML_SECRET_TAG_RE = re.compile(
@@ -198,8 +198,9 @@ def redact_text(text: str, values: Iterable[str] = (), patterns: Iterable[str] =
     result = _URL_CREDENTIAL_RE.sub(lambda match: match.group("prefix") + REDACTED + "@", result)
     names = [SECRET_KEY_RE.pattern]
     names.extend(re.escape(str(item)) for item in patterns if str(item).strip())
+    value_pattern = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s,;]+)'
     key_pattern = re.compile(
-        r"(?i)((?:[\"'][A-Za-z0-9_.-]*(?:" + "|".join(names) + r")[A-Za-z0-9_.-]*[\"']|[A-Za-z0-9_.-]*(?:" + "|".join(names) + r")[A-Za-z0-9_.-]*)\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+        r"(?i)((?:[\"'][A-Za-z0-9_.-]*(?:" + "|".join(names) + r")[A-Za-z0-9_.-]*[\"']|[A-Za-z0-9_.-]*(?:" + "|".join(names) + r")[A-Za-z0-9_.-]*)\s*[=:]\s*)(" + value_pattern + r")"
     )
     result = key_pattern.sub(lambda match: match.group(1) + REDACTED, result)
     result = _XML_SECRET_TAG_RE.sub(lambda match: match.group(1) + REDACTED + match.group(3), result)
