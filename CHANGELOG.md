@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.18
+
+- Redact Windows drive and UNC paths with repeated separators without leaving path tails behind.
+- Preserve URL paths while covering both slash directions in sanitized text.
+
 ## v0.4.17
 
 - Redact escaped quotes inside JSON/TOML/YAML secret values without leaving the value tail behind.

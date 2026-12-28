@@ -63,6 +63,17 @@ class RuntimeCaptureTests(unittest.TestCase):
             _sanitize_path_value(r"D:\private\secret.csv", windows_root),
             "<external-path>",
         )
+        sanitized_paths = _sanitize_text(
+            r"C:/private/secret.csv C:\\private\\other.csv \\server\share\secret.csv https://example.invalid/a/b",
+            Path("/home/research/project"),
+            Path("/tmp/run"),
+            Path("/tmp/store"),
+            (),
+        )
+        self.assertNotIn("secret.csv", sanitized_paths)
+        self.assertNotIn("other.csv", sanitized_paths)
+        self.assertNotIn("\\server", sanitized_paths)
+        self.assertIn("https://example.invalid/a/b", sanitized_paths)
         self.assertEqual(
             _portable_command(["/opt/python/bin/python3", "/home/research/project/train.py"], Path("/home/research/project")),
             ["python3", "train.py"],
