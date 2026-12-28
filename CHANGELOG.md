@@ -4,6 +4,7 @@
 
 - Redact and normalize Windows extended paths such as `\\?\C:` and `\\?\UNC:` in sanitized exports.
 - Add regression coverage for extended UNC and device-style path variants.
+- Use the available `macos-15` runner label in the release CI matrix.
 
 ## v0.4.18
 
