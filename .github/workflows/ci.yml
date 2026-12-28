@@ -13,6 +13,10 @@ jobs:
   test:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    # GitHub-hosted macOS capacity can be unavailable for an entire run. Keep
+    # the macOS attempt visible without allowing infrastructure cancellation to
+    # block the Linux, Windows, package and security gates.
+    continue-on-error: ${{ startsWith(matrix.os, 'macos-') }}
     strategy:
       fail-fast: false
       matrix:
