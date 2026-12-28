@@ -29,7 +29,7 @@ _SANITIZE_PATH_KEYS = {"path", "project_root", "store_root", "cwd", "root", "pyt
 _TEXT_SUFFIXES = (SOURCE_SUFFIXES - {".mlx"}) | (PROJECT_MANIFEST_SUFFIXES - {".xcodeproj"}) | {".log", ".html", ".jsonl", ".sh", ".ps1"}
 _TEXT_NAMES = (PROJECT_MANIFEST_NAMES - BINARY_MANIFEST_NAMES) | {"dockerfile", "makefile", "justfile", "license"}
 _WINDOWS_PATH_RE = re.compile(
-    r'''(?<![A-Za-z0-9/:])(?:[A-Za-z]:[\\/]+[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)*|[\\/]{2}[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)+)(?=$|[\s,;)\]}>'"])'''
+    r'''(?<![A-Za-z0-9/:])(?:[\\/]{2}\?[\\/](?:UNC[\\/][^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)+|[A-Za-z]:[\\/]+[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)*)|[A-Za-z]:[\\/]+[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)*|[\\/]{2}[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)+)(?=$|[\s,;)\]}>'"])'''
 )
 _POSIX_PATH_RE = re.compile(r"(?<![<:!\w/])/(?:[^/\s\"'<>]+/)*[^/\s\"'<>]+")
 
@@ -200,12 +200,21 @@ def _windows_absolute(value: str) -> bool:
     return bool(re.match(r"^[A-Za-z]:[\\/]", value) or value.startswith(("\\\\", "//")))
 
 
+def _normalize_windows_extended(value: str) -> str:
+    text = str(value)
+    if text.startswith(("\\\\?\\UNC\\", "//?/UNC/")):
+        return "\\\\" + text[8:].replace("/", "\\")
+    if text.startswith(("\\\\?\\", "//?/")):
+        return text[4:]
+    return text
+
+
 def _relative_to_project(value: str, project_root: Path) -> str | None:
     """Return a project-relative path for POSIX or Windows text paths."""
-    text = str(value)
+    text = _normalize_windows_extended(value)
     if _windows_absolute(text):
         candidate = PureWindowsPath(ntpath.normpath(text))
-        root_text = str(project_root)
+        root_text = _normalize_windows_extended(str(project_root))
         if not _windows_absolute(root_text):
             return None
         try:

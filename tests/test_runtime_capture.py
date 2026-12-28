@@ -74,6 +74,15 @@ class RuntimeCaptureTests(unittest.TestCase):
         self.assertNotIn("other.csv", sanitized_paths)
         self.assertNotIn("\\server", sanitized_paths)
         self.assertIn("https://example.invalid/a/b", sanitized_paths)
+        extended = _sanitize_text(
+            r"\\?\UNC\server\share\secret\file.csv \\?\C:\secret\file.csv",
+            Path("/home/research/project"),
+            Path("/tmp/run"),
+            Path("/tmp/store"),
+            (),
+        )
+        self.assertNotIn("server", extended)
+        self.assertNotIn("secret", extended)
         self.assertEqual(
             _portable_command(["/opt/python/bin/python3", "/home/research/project/train.py"], Path("/home/research/project")),
             ["python3", "train.py"],

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.19
+
+- Redact and normalize Windows extended paths such as `\\?\C:` and `\\?\UNC:` in sanitized exports.
+- Add regression coverage for extended UNC and device-style path variants.
+
 ## v0.4.18
 
 - Redact Windows drive and UNC paths with repeated separators without leaving path tails behind.
