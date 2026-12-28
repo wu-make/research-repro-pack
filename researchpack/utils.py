@@ -198,7 +198,9 @@ def redact_text(text: str, values: Iterable[str] = (), patterns: Iterable[str] =
     result = _URL_CREDENTIAL_RE.sub(lambda match: match.group("prefix") + REDACTED + "@", result)
     names = [SECRET_KEY_RE.pattern]
     names.extend(re.escape(str(item)) for item in patterns if str(item).strip())
-    key_pattern = re.compile(r"(?i)([A-Za-z0-9_.-]*(?:" + "|".join(names) + r")[A-Za-z0-9_.-]*\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)")
+    key_pattern = re.compile(
+        r"(?i)((?:[\"'][A-Za-z0-9_.-]*(?:" + "|".join(names) + r")[A-Za-z0-9_.-]*[\"']|[A-Za-z0-9_.-]*(?:" + "|".join(names) + r")[A-Za-z0-9_.-]*)\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+    )
     result = key_pattern.sub(lambda match: match.group(1) + REDACTED, result)
     result = _XML_SECRET_TAG_RE.sub(lambda match: match.group(1) + REDACTED + match.group(3), result)
     return result

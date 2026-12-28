@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .inventory import PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES
-from .utils import git_info, is_link_or_reparse_point, redact_environment, redact_text, run_capture, utc_now
+from .utils import git_info, is_link_or_reparse_point, redact_environment, redact_text, run_capture, sha256_file, utc_now
 
 
 _INSTRUMENTATION_KEYS = {
@@ -136,8 +136,20 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
             if is_link_or_reparse_point(path) or (path.name.lower() not in normalized_names and path.name.lower() not in PROJECT_MANIFEST_NAMES and path.suffix.lower() not in PROJECT_MANIFEST_SUFFIXES):
                 continue
             try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-                found.append({"path": path.relative_to(root).as_posix(), "size": path.stat().st_size, "content": redact_text(text[:200_000], redact_values, redact_patterns)})
+                raw = path.read_bytes()
+                record = {"path": path.relative_to(root).as_posix(), "size": len(raw)}
+                if b"\x00" in raw[:64 * 1024]:
+                    digest, hash_mode, _ = sha256_file(path)
+                    record.update({"binary": True, "sha256": digest, "hash_mode": hash_mode})
+                else:
+                    try:
+                        text = raw[:200_000].decode("utf-8")
+                    except UnicodeDecodeError:
+                        digest, hash_mode, _ = sha256_file(path)
+                        record.update({"binary": True, "sha256": digest, "hash_mode": hash_mode})
+                    else:
+                        record["content"] = redact_text(text, redact_values, redact_patterns)
+                found.append(record)
             except OSError:
                 continue
     return found

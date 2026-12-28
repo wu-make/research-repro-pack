@@ -6,6 +6,8 @@
 - Treat `.csproj`, `.sln`, Gradle, SBT, MSBuild, R project and related manifest files as text during sanitized exports.
 - Add XML tag redaction for secret-like values in project files.
 - Add quoting, executable-bit, cross-host path and XML sanitization regression tests.
+- Make PowerShell, CMD and POSIX reproduction scripts executable with spaces, empty arguments and non-ASCII values.
+- Preserve URLs and shell shebangs during path sanitization, redact quoted JSON/TOML keys, and audit binary lockfiles by hash.
 
 ## v0.4.13
 

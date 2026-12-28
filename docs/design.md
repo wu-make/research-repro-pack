@@ -41,3 +41,5 @@ The default export excludes data, model weights, cache directories and generated
 Exports retain common language and build manifests such as R `DESCRIPTION`, `renv.lock`, Julia `Project.toml`, Rust `Cargo.lock`, Go `go.sum`, Maven and Gradle files, Node lock files, CMake files and .NET project files. Reproduction commands are emitted as `reproduce.sh`, `reproduce.ps1` and `reproduce.cmd`. MATLAB `.mlx` files are treated as binary containers and are recorded without rewriting.
 
 The POSIX script receives an executable bit where the filesystem supports it. Absolute POSIX and Windows interpreter paths are normalized to portable runtime names when possible. Text project manifests, including XML-based .NET files, are passed through the same secret and path redaction rules as other copied text.
+
+Generated reproduction scripts use shell-specific quoting and preserve empty, Unicode and embedded-quote arguments. Sanitization keeps URL paths and shell shebangs intact. Binary lockfiles are recorded with bounded hash evidence and are never decoded or rewritten.

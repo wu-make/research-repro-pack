@@ -30,7 +30,10 @@ class V030FeatureTests(unittest.TestCase):
         env = redact_environment({"SAFE_VALUE": "visible", "MY_TOKEN": "hidden"})
         self.assertEqual(env["SAFE_VALUE"], "visible")
         self.assertEqual(env["MY_TOKEN"], "<redacted>")
-        self.assertEqual(redact_text("API_TOKEN=abc123 password='raw secret' https://user:pass@example.invalid/x"), "API_TOKEN=<redacted> password=<redacted> https://<redacted>@example.invalid/x")
+        self.assertEqual(
+            redact_text('API_TOKEN=abc123 password=\'raw secret\' "token": "json-secret" https://user:pass@example.invalid/org/path'),
+            'API_TOKEN=<redacted> password=<redacted> "token": <redacted> https://<redacted>@example.invalid/org/path',
+        )
 
     def test_include_data_copies_data_directories_only_when_requested(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -62,6 +65,14 @@ class V030FeatureTests(unittest.TestCase):
             self.assertIn("go.sum", files)
             self.assertNotIn("raw-password", files["requirements.txt"])
             self.assertNotIn("raw-token", files["requirements.txt"])
+
+    def test_binary_lockfiles_are_audited_without_decoding_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / "bun.lockb").write_bytes(b"BUN\x00raw-secret")
+            files = {item["path"]: item for item in collect_dependency_files(project)}
+            self.assertTrue(files["bun.lockb"]["binary"])
+            self.assertNotIn("raw-secret", json.dumps(files["bun.lockb"]))
 
     def test_runtime_executable_resolution_uses_command_and_path(self):
         self.assertEqual(resolve_command_executable([sys.executable], dict()), sys.executable)

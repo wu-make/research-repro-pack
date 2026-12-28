@@ -205,7 +205,7 @@ R commands receive a temporary `R_PROFILE_USER` profile that records common `rea
 
 For shell and other native commands, the command, process start, standard output, generated files, and environment remain available. On Linux, `--native-trace` adds `strace` file-open evidence when `strace` is installed. If it is unavailable, the run stays valid and includes a warning explaining the limitation.
 
-Exports preserve common multi-language project manifests, including `CMakeLists.txt`, Cargo and Go lock files, Maven and Gradle files, R `DESCRIPTION`/`renv.lock`, Julia manifests, Node lock files and .NET project files. They include `reproduce.sh`, `reproduce.ps1` and `reproduce.cmd` so the same package has a native entry point on Unix shells, PowerShell and Windows Command Prompt. Binary source containers such as MATLAB `.mlx` files are copied without text rewriting.
+Exports preserve common multi-language project manifests, including `CMakeLists.txt`, Cargo and Go lock files, Maven and Gradle files, R `DESCRIPTION`/`renv.lock`, Julia manifests, Node lock files and .NET project files. They include `reproduce.sh`, `reproduce.ps1` and `reproduce.cmd` so the same package has a native entry point on Unix shells, PowerShell and Windows Command Prompt. The generated scripts preserve quoted, empty and non-ASCII arguments. Binary source containers such as MATLAB `.mlx` files and binary lockfiles are copied without text rewriting.
 
 ## Local dashboard
 

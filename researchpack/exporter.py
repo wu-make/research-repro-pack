@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import json
+import ntpath
+import posixpath
 import re
 import shutil
 import subprocess
@@ -28,7 +30,7 @@ _TEXT_SUFFIXES = (SOURCE_SUFFIXES - {".mlx"}) | (PROJECT_MANIFEST_SUFFIXES - {".
 _BINARY_MANIFEST_NAMES = {"bun.lockb"}
 _TEXT_NAMES = (PROJECT_MANIFEST_NAMES - _BINARY_MANIFEST_NAMES) | {"dockerfile", "makefile", "justfile", "license"}
 _WINDOWS_PATH_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:\\[^\\/:*?\"<>|\r\n]+(?:\\[^\\/:*?\"<>|\r\n]+)*)")
-_POSIX_PATH_RE = re.compile(r"(?<![<:\w])/(?:[^/\s\"'<>]+/)+[^/\s\"'<>]+")
+_POSIX_PATH_RE = re.compile(r"(?<![<:!\w/])/(?:[^/\s\"'<>]+/)+[^/\s\"'<>]+")
 
 
 def _should_copy_source(path: Path) -> bool:
@@ -123,29 +125,74 @@ def _quote_posix(value: str) -> str:
 
 
 def _quote_powershell(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
+    # PowerShell also treats typographic single quotes as string delimiters.
+    return "'" + re.sub("['\u2018-\u201b]", lambda match: match[0] * 2, value) + "'"
 
 
 def _reproduce_scripts(output: Path, command: list[str]) -> None:
+    if not command or not command[0]:
+        raise ValueError("Cannot create a reproduction script without a command")
+    shell = output / "reproduce.sh"
+    bash_lines = ["#!/usr/bin/env bash", "set -euo pipefail", 'cd -- "$(dirname -- "$0")/source"']
     command_text = " ".join(_quote_posix(item) for item in command)
-    ps_command = " ".join(_quote_powershell(item) for item in command)
-    (output / "reproduce.sh").write_text(
-        "#!/usr/bin/env bash\nset -euo pipefail\ncd \"$(dirname \"$0\")/source\"\n" + command_text + "\n",
-        encoding="utf-8",
-    )
+    if command[0] in {"python", "python3"}:
+        alternate = "python3" if command[0] == "python" else "python"
+        bash_lines.extend([
+            f"if ! command -v {command[0]} >/dev/null 2>&1; then",
+            "  exec " + " ".join(_quote_posix(item) for item in [alternate, *command[1:]]),
+            "fi",
+        ])
+    bash_lines.append(command_text)
+    shell.write_text("\n".join(bash_lines) + "\n", encoding="utf-8", newline="\n")
     try:
-        (output / "reproduce.sh").chmod((output / "reproduce.sh").stat().st_mode | 0o111)
+        shell.chmod(shell.stat().st_mode | 0o111)
     except OSError:
         pass
-    (output / "reproduce.ps1").write_text(
-        "$ErrorActionPreference = 'Stop'\nSet-Location (Join-Path $PSScriptRoot 'source')\n" + ps_command + "\n",
-        encoding="utf-8",
-    )
-    windows_command = subprocess.list2cmdline(command)
-    (output / "reproduce.cmd").write_text(
-        "@echo off\r\nsetlocal\r\ncd /d \"%~dp0source\"\r\n" + windows_command + "\r\nif errorlevel 1 exit /b %errorlevel%\r\n",
-        encoding="utf-8",
-    )
+
+    windows = ["python" if command[0] == "python3" else command[0], *command[1:]]
+    ps = [
+        "$ErrorActionPreference = 'Stop'",
+        "Push-Location -LiteralPath (Join-Path $PSScriptRoot 'source')",
+        "try {",
+    ]
+    # Windows PowerShell 5.1 loses empty arguments and embedded double quotes
+    # when it constructs a native command line. Use CRT quoting in those cases.
+    legacy_args = any(not arg or '"' in arg or arg.endswith("\\") for arg in windows[1:])
+    if legacy_args:
+        ps.extend([
+            "    if ($env:OS -eq 'Windows_NT') {",
+            "        $start = New-Object System.Diagnostics.ProcessStartInfo",
+            "        $start.UseShellExecute = $false",
+            "        $start.WorkingDirectory = (Get-Location).ProviderPath",
+            "        $start.FileName = (Get-Command -CommandType Application -Name " + _quote_powershell(windows[0]) + " | Select-Object -First 1).Source",
+            "        $start.Arguments = " + _quote_powershell(subprocess.list2cmdline(windows[1:])),
+            "        $child = [System.Diagnostics.Process]::Start($start)",
+            "        $child.WaitForExit()",
+            "        exit $child.ExitCode",
+            "    }",
+        ])
+    ps.extend([
+        "    & " + " ".join(_quote_powershell(item) for item in windows),
+        "    exit $LASTEXITCODE",
+        "} finally {",
+        "    Pop-Location",
+        "}",
+    ])
+    (output / "reproduce.ps1").write_text("\n".join(ps) + "\n", encoding="utf-8-sig", newline="\n")
+    # list2cmdline quotes for the C runtime, not the CMD parser. Never inject
+    # metacharacters, multiline or code-page-dependent arguments into a batch file.
+    batch = ["@echo off", "setlocal DisableDelayedExpansion"]
+    if any(not item.isascii() or re.search(r'["%&|<>^!\r\n()]', item) for item in windows) or len(subprocess.list2cmdline(windows)) > 8000:
+        batch += ['powershell.exe -NoProfile -File "%~dp0reproduce.ps1"', "exit /b %errorlevel%"]
+    else:
+        batch += [
+            'pushd "%~dp0source" || exit /b 1',
+            subprocess.list2cmdline(windows),
+            'set "code=%errorlevel%"',
+            "popd",
+            "exit /b %code%",
+        ]
+    (output / "reproduce.cmd").write_text("\n".join(batch) + "\n", encoding="ascii", newline="\r\n")
 
 
 def _windows_absolute(value: str) -> bool:
@@ -156,7 +203,7 @@ def _relative_to_project(value: str, project_root: Path) -> str | None:
     """Return a project-relative path for POSIX or Windows text paths."""
     text = str(value)
     if _windows_absolute(text):
-        candidate = PureWindowsPath(text)
+        candidate = PureWindowsPath(ntpath.normpath(text))
         root_text = str(project_root)
         if not _windows_absolute(root_text):
             return None
@@ -165,7 +212,7 @@ def _relative_to_project(value: str, project_root: Path) -> str | None:
         except ValueError:
             return None
     if text.startswith("/"):
-        candidate = PurePosixPath(text)
+        candidate = PurePosixPath(posixpath.normpath(text))
         root_text = str(project_root).replace("\\", "/")
         if not root_text.startswith("/"):
             return None
@@ -185,20 +232,34 @@ def _relative_to_project(value: str, project_root: Path) -> str | None:
 def _portable_command(command: list[str], project_root: Path) -> list[str]:
     """Replace absolute paths inside the project with paths relative to source/."""
     result: list[str] = []
+    windows_paths = _windows_absolute(str(project_root))
     for index, value in enumerate(command):
+        value = str(value)
         if index == 0:
-            executable_name = PureWindowsPath(str(value)).name if _windows_absolute(str(value)) else Path(str(value)).name
+            executable_name = PureWindowsPath(value).name if _windows_absolute(value) else PurePosixPath(value).name
             portable_executable = {
                 "python": "python", "python.exe": "python", "python3": "python3", "python3.exe": "python3",
                 "r": "R", "r.exe": "R", "rscript": "Rscript", "rscript.exe": "Rscript",
                 "matlab": "matlab", "matlab.exe": "matlab", "bash": "bash", "bash.exe": "bash",
                 "pwsh": "pwsh", "pwsh.exe": "pwsh", "powershell": "powershell", "powershell.exe": "powershell",
+                "node": "node", "node.exe": "node", "julia": "julia", "julia.exe": "julia",
+                "java": "java", "java.exe": "java", "ruby": "ruby", "ruby.exe": "ruby",
             }.get(executable_name.lower())
+            if re.fullmatch(r"python3\.\d+(?:\.exe)?", executable_name.lower()):
+                portable_executable = "python3"
             if portable_executable is not None:
                 result.append(portable_executable)
                 continue
-        relative = _relative_to_project(str(value), project_root)
-        result.append(relative if relative is not None else value)
+        prefix = ""
+        if index and value.startswith("-") and "=" in value:
+            key, value = value.split("=", 1)
+            prefix = key + "="
+        relative = _relative_to_project(value, project_root)
+        if relative is not None:
+            value = "./" + relative if not index and "/" not in relative else relative
+        elif windows_paths and value.startswith((".\\", "..\\")):
+            value = value.replace("\\", "/")
+        result.append(prefix + value)
     return result
 
 
@@ -272,6 +333,19 @@ def _sanitize_text(text: str, project_root: Path, run_dir: Path, store_root: Pat
     return result
 
 
+def _read_text_for_sanitization(path: Path) -> str | None:
+    """Read UTF-8 text while refusing to rewrite likely binary containers."""
+    with path.open("rb") as stream:
+        head = stream.read(64 * 1024)
+        if b"\x00" in head:
+            return None
+        payload = head + stream.read()
+    try:
+        return payload.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def _sanitize_export(
     output: Path,
     project_root: Path,
@@ -330,7 +404,21 @@ def _sanitize_export(
                 path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
                 sanitized_files.append({"path": relative, "kind": "jsonl", "action": "rewritten"})
             elif path.suffix.lower() in _TEXT_SUFFIXES or path.name.lower() in _TEXT_NAMES:
-                text = path.read_text(encoding="utf-8", errors="replace")
+                text = _read_text_for_sanitization(path)
+                if text is None:
+                    digest, hash_mode, size = sha256_file(path, max_hash_bytes)
+                    skipped_files.append(
+                        {
+                            "path": relative,
+                            "kind": "binary_or_non_text",
+                            "action": "unchanged",
+                            "reason": "binary_content_not_rewritten",
+                            "size": size,
+                            "sha256": digest,
+                            "hash_mode": hash_mode,
+                        }
+                    )
+                    continue
                 path.write_text(_sanitize_text(text, project_root, run_dir, store_root, redact_patterns), encoding="utf-8")
                 sanitized_files.append({"path": relative, "kind": "text", "action": "rewritten"})
             else:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -81,6 +82,30 @@ class RuntimeCaptureTests(unittest.TestCase):
             self.assertIn("@echo off", command_prompt)
             if os.name != "nt":
                 self.assertTrue(os.stat(output / "reproduce.sh").st_mode & stat.S_IXUSR)
+
+    @unittest.skipUnless(os.name == "nt", "native Windows shell regression runs on Windows CI")
+    def test_reproduction_scripts_execute_with_windows_shells(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            source = output / "source"
+            source.mkdir()
+            script = source / "capture_args.py"
+            script.write_text(
+                "import json, pathlib, sys\npathlib.Path('captured.json').write_text(json.dumps(sys.argv[1:]), encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            command = [sys.executable, "capture_args.py", "train file.py", "O'Reilly", ""]
+            expected = command[2:]
+            _reproduce_scripts(output, command)
+            for shell_command in (
+                ["powershell.exe", "-NoProfile", "-File", str(output / "reproduce.ps1")],
+                ["cmd.exe", "/d", "/c", str(output / "reproduce.cmd")],
+            ):
+                captured = source / "captured.json"
+                captured.unlink(missing_ok=True)
+                completed = subprocess.run(shell_command, cwd=output, capture_output=True, timeout=30)
+                self.assertEqual(completed.returncode, 0, completed.stderr.decode(errors="replace"))
+                self.assertEqual(json.loads(captured.read_text(encoding="utf-8")), expected)
 
     def test_export_copies_common_multilanguage_project_manifests(self):
         with tempfile.TemporaryDirectory() as directory:
