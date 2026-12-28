@@ -63,6 +63,18 @@ class RuntimeCaptureTests(unittest.TestCase):
             _sanitize_path_value(r"D:\private\secret.csv", windows_root),
             "<external-path>",
         )
+        self.assertEqual(
+            _sanitize_path_value("\\\\server\\share\\", windows_root),
+            "<external-path>",
+        )
+        self.assertEqual(
+            _sanitize_path_value("\\\\?\\UNC\\server\\share\\", windows_root),
+            "<external-path>",
+        )
+        self.assertEqual(
+            _sanitize_path_value("\\\\?\\C:\\", windows_root),
+            "<external-path>",
+        )
         sanitized_paths = _sanitize_text(
             r"C:/private/secret.csv C:\\private\\other.csv \\server\share\secret.csv https://example.invalid/a/b",
             Path("/home/research/project"),
@@ -83,6 +95,16 @@ class RuntimeCaptureTests(unittest.TestCase):
         )
         self.assertNotIn("server", extended)
         self.assertNotIn("secret", extended)
+        roots = _sanitize_text(
+            "\\\\server\\share\\ \\\\?\\UNC\\server\\share\\ \\\\?\\C:\\",
+            Path("/home/research/project"),
+            Path("/tmp/run"),
+            Path("/tmp/store"),
+            (),
+        )
+        self.assertNotIn("server", roots)
+        self.assertNotIn("UNC", roots)
+        self.assertNotIn("C:\\", roots)
         self.assertEqual(
             _portable_command(["/opt/python/bin/python3", "/home/research/project/train.py"], Path("/home/research/project")),
             ["python3", "train.py"],
@@ -106,16 +128,18 @@ class RuntimeCaptureTests(unittest.TestCase):
                 self.assertTrue(os.stat(output / "reproduce.sh").st_mode & stat.S_IXUSR)
 
     @unittest.skipUnless(os.name != "nt" and shutil.which("bash"), "POSIX shell regression runs on Unix CI")
-    def test_reproduction_script_executes_on_posix_shell(self):
+    def test_reproduction_script_executes_on_posix_shells(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             source = output / "source"
             source.mkdir()
             (source / "capture.py").write_text("import pathlib, sys\npathlib.Path('captured.txt').write_text('|'.join(sys.argv[1:]), encoding='utf-8')\n", encoding="utf-8")
             _reproduce_scripts(output, [sys.executable, "capture.py", "space value", "quote's value"])
-            completed = subprocess.run([shutil.which("bash"), str(output / "reproduce.sh")], cwd=output, capture_output=True, timeout=30)
-            self.assertEqual(completed.returncode, 0, completed.stderr.decode(errors="replace"))
-            self.assertEqual((source / "captured.txt").read_text(encoding="utf-8"), "space value|quote's value")
+            shells = [shell for shell in (shutil.which("bash"), shutil.which("zsh")) if shell]
+            for shell in shells:
+                completed = subprocess.run([shell, str(output / "reproduce.sh")], cwd=output, capture_output=True, timeout=30)
+                self.assertEqual(completed.returncode, 0, completed.stderr.decode(errors="replace"))
+                self.assertEqual((source / "captured.txt").read_text(encoding="utf-8"), "space value|quote's value")
 
     @unittest.skipUnless(os.name == "nt", "native Windows shell regression runs on Windows CI")
     def test_reproduction_scripts_execute_with_windows_shells(self):

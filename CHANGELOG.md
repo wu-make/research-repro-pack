@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.21
+
+- Redact Windows UNC, extended UNC, and drive-root paths even when they end in
+  a trailing separator.
+- Add a macOS-compatible shell CI job that runs reproduction scripts under bash
+  and zsh on Ubuntu while hosted macOS capacity is unavailable.
+- Extend shell regression coverage to both POSIX-compatible shells.
+
 ## v0.4.20
 
 - Close the PyPI publication tag/version and metadata-check heredocs so every

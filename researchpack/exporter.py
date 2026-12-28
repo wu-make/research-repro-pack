@@ -29,7 +29,7 @@ _SANITIZE_PATH_KEYS = {"path", "project_root", "store_root", "cwd", "root", "pyt
 _TEXT_SUFFIXES = (SOURCE_SUFFIXES - {".mlx"}) | (PROJECT_MANIFEST_SUFFIXES - {".xcodeproj"}) | {".log", ".html", ".jsonl", ".sh", ".ps1"}
 _TEXT_NAMES = (PROJECT_MANIFEST_NAMES - BINARY_MANIFEST_NAMES) | {"dockerfile", "makefile", "justfile", "license"}
 _WINDOWS_PATH_RE = re.compile(
-    r'''(?<![A-Za-z0-9/:])(?:[\\/]{2}\?[\\/](?:UNC[\\/][^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)+|[A-Za-z]:[\\/]+[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)*)|[A-Za-z]:[\\/]+[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)*|[\\/]{2}[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)+)(?=$|[\s,;)\]}>'"])'''
+    r'''(?<![A-Za-z0-9/:])(?:[\\/]{2}\?[\\/](?:UNC[\\/][^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)+[\\/]*|[A-Za-z]:[\\/]+(?:[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)*)?[\\/]*)|[A-Za-z]:[\\/]+(?:[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)*)?[\\/]*|[\\/]{2}[^\\/:*?"<>|\r\n]+(?:[\\/]+[^\\/:*?"<>|\r\n]+)+[\\/]*)(?=$|[\s,;)\]}>'"])'''
 )
 _POSIX_PATH_RE = re.compile(r"(?<![<:!\w/])/(?:[^/\s\"'<>]+/)*[^/\s\"'<>]+")
 

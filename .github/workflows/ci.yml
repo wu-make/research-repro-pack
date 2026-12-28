@@ -17,9 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         # Hosted macOS runners are currently unavailable for this repository.
-        # POSIX/BSD-compatible script behavior remains covered by the local
-        # shell regression and the Linux matrix. Re-enable macOS here when the
-        # hosted runner is provisioned again.
+        # The macOS-compatible shell job below exercises bash and zsh on Linux.
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
@@ -31,10 +29,32 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q researchpack tests
 
+  macos-compatible-shell:
+    name: macOS-compatible shell regression
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install zsh when the runner image does not include it
+        run: |
+          if ! command -v zsh >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install --yes zsh
+          fi
+      - name: Run the reproduction script under bash and zsh
+        run: python -m unittest tests.test_runtime_capture.RuntimeCaptureTests.test_reproduction_script_executes_on_posix_shells -v
+      - name: Confirm both compatibility shells
+        run: |
+          command -v bash
+          command -v zsh
+
   package:
     name: package validation
     runs-on: ubuntu-latest
-    needs: test
+    needs: [test, macos-compatible-shell]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -56,7 +76,7 @@ jobs:
   security:
     name: dependency security and PyPI diagnostics
     runs-on: ubuntu-latest
-    needs: test
+    needs: [test, macos-compatible-shell]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
