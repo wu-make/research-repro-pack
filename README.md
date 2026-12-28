@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.11 source archive is also installable directly from GitHub when PyPI is
+The v0.4.12 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.11.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.12.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -205,6 +205,8 @@ R commands receive a temporary `R_PROFILE_USER` profile that records common `rea
 
 For shell and other native commands, the command, process start, standard output, generated files, and environment remain available. On Linux, `--native-trace` adds `strace` file-open evidence when `strace` is installed. If it is unavailable, the run stays valid and includes a warning explaining the limitation.
 
+Exports preserve common multi-language project manifests, including `CMakeLists.txt`, Cargo and Go lock files, Maven and Gradle files, R `DESCRIPTION`/`renv.lock`, Julia manifests, Node lock files and .NET project files. They include `reproduce.sh`, `reproduce.ps1` and `reproduce.cmd` so the same package has a native entry point on Unix shells, PowerShell and Windows Command Prompt. Binary source containers such as MATLAB `.mlx` files are copied without text rewriting.
+
 ## Local dashboard
 
 The dashboard is a dependency-free local web view over `.researchpack/runs/`. It shows run status, language, timing, data candidates, observed inputs, artifacts, warnings, and links to each HTML report. It binds to `127.0.0.1` by default and reads the existing JSON evidence without uploading it anywhere.
@@ -300,9 +302,11 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.11`. It removes the remaining release-log
-`Buffer()` deprecation warning and adds an auditable binary-file boundary to
-sanitized exports. It retains the bounded parallel OSV queries,
+The latest PyPI release is `v0.4.12`. It hardens cross-platform path handling,
+adds native Windows reproduction scripts, captures safe non-Python toolchain
+versions, and preserves common multi-language manifests. It retains the
+`Buffer()`-free release verification and auditable binary-file boundary from
+v0.4.11, together with the bounded parallel OSV queries,
 Windows reparse-point protection, and deeper structured-data redaction on top of
 the v0.4.9 dependency and sanitized-export features. Project scans and exports
 skip symbolic links and junctions outside the project. It retains

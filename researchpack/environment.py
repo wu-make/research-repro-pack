@@ -9,12 +9,19 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .inventory import PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES
 from .utils import git_info, is_link_or_reparse_point, redact_environment, redact_text, run_capture, utc_now
 
 
 _INSTRUMENTATION_KEYS = {
     "RESEARCHPACK_ENABLE_HOOK", "RESEARCHPACK_RUN_DIR", "RESEARCHPACK_PROJECT_ROOT",
     "RESEARCHPACK_REDACT_PATTERNS", "RESEARCHPACK_LANGUAGE", "RESEARCHPACK_ORIGINAL_R_PROFILE_USER",
+}
+_VERSION_SAFE_EXECUTABLES = {
+    "python", "python3", "python3.10", "python3.11", "python3.12", "python3.13", "python3.14", "pypy", "pypy3",
+    "r", "rscript", "node", "npm", "yarn", "pnpm", "bun", "java", "javac", "go", "rustc", "cargo",
+    "ruby", "julia", "gcc", "g++", "clang", "clang++", "cmake", "make", "ninja", "dotnet",
+    "bash", "sh", "zsh", "fish", "powershell", "pwsh", "cmd",
 }
 
 
@@ -36,6 +43,13 @@ def _package_managers(project_root: Path, command: list[str], env: dict[str, str
     metadata_env = _metadata_environment(env)
     executable = resolve_command_executable(command, env)
     result["command_executable"] = executable
+    executable_name = Path(executable).name.lower().removesuffix(".exe") if executable else ""
+    if executable and executable_name in _VERSION_SAFE_EXECUTABLES:
+        version = run_capture([executable, "--version"], project_root, env=metadata_env, timeout=10)
+        version_text = (version.get("stdout") or version.get("stderr") or "").strip()
+        result["runtime_version"] = redact_text(version_text[:2000], redact_values, redact_patterns) if version.get("returncode") == 0 else None
+        result["runtime_version_returncode"] = version.get("returncode")
+        result["runtime_version_timed_out"] = bool(version.get("timed_out"))
     python_executable = executable if executable and Path(executable).name.lower().startswith(("python", "pypy")) else None
     result["python_executable"] = python_executable
     if python_executable:
@@ -102,8 +116,12 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
     names = {
         "requirements.txt", "requirements-dev.txt", "environment.yml", "environment.yaml", "researchpack.toml",
         "pyproject.toml", "poetry.lock", "Pipfile", "Pipfile.lock", "package.json",
-        "package-lock.json", "yarn.lock", "Cargo.toml", "go.mod", "renv.lock",
+        "package-lock.json", "yarn.lock", "Cargo.toml", "go.mod", "go.sum", "Cargo.lock", "renv.lock",
+        "Project.toml", "Manifest.toml", "DESCRIPTION", "NAMESPACE", "pom.xml", "build.gradle", "build.gradle.kts",
+        "settings.gradle", "settings.gradle.kts", "build.sbt", "Gemfile", "Gemfile.lock", "composer.json", "composer.lock",
+        "CMakeLists.txt", "meson.build", "configure.ac", "vcpkg.json", "conanfile.txt", "conanfile.py",
     }
+    normalized_names = {name.lower() for name in names}
     found: list[dict[str, Any]] = []
     ignored = {".git", ".venv", "venv", "node_modules", ".researchpack", "__pycache__"}
     for directory, dirs, filenames in os.walk(root, followlinks=False):
@@ -115,7 +133,7 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
         ]
         for filename in filenames:
             path = current / filename
-            if is_link_or_reparse_point(path) or path.name not in names:
+            if is_link_or_reparse_point(path) or (path.name.lower() not in normalized_names and path.name.lower() not in PROJECT_MANIFEST_NAMES and path.suffix.lower() not in PROJECT_MANIFEST_SUFFIXES):
                 continue
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")

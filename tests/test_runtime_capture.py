@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from researchpack.exporter import export_run
+from researchpack.exporter import _portable_command, _sanitize_path_value, export_run
 from researchpack.environment import collect_dependency_files
 from researchpack.inventory import source_inventory
 from researchpack.models import RunConfig
@@ -34,11 +34,44 @@ class RuntimeCaptureTests(unittest.TestCase):
             output = root / "exported"
             export_run(root, Path(result["run_dir"]), output)
             self.assertTrue((output / "source" / "script.py").exists())
+            self.assertTrue((output / "reproduce.cmd").exists())
             self.assertFalse((output / "source" / "exported").exists())
             self.assertFalse(any(path.name == "exported" for path in output.rglob("exported")))
 
             with self.assertRaises(ValueError):
                 export_run(root, Path(result["run_dir"]), root)
+
+    def test_windows_paths_are_portable_when_exported_on_another_host(self):
+        windows_root = Path(r"C:\research\project")
+        self.assertEqual(
+            _portable_command([r"C:\research\project\scripts\train.py"], windows_root),
+            ["scripts/train.py"],
+        )
+        self.assertEqual(
+            _portable_command([r"C:\Python313\python.exe", r"C:\research\project\train.py"], windows_root),
+            ["python", "train.py"],
+        )
+        self.assertEqual(
+            _sanitize_path_value(r"C:\research\project\data\train.csv", windows_root),
+            "<project-root>/data/train.csv",
+        )
+        self.assertEqual(
+            _sanitize_path_value(r"D:\private\secret.csv", windows_root),
+            "<external-path>",
+        )
+
+    def test_export_copies_common_multilanguage_project_manifests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            (root / "script.py").write_text("print('ok')\n", encoding="utf-8")
+            for name in ("CMakeLists.txt", "Cargo.lock", "go.sum", "pom.xml", "build.gradle", "renv.lock", "analysis.Rmd"):
+                (root / name).write_text(f"manifest for {name}\n", encoding="utf-8")
+            result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
+            output = Path(directory) / "package"
+            export_run(root, Path(result["run_dir"]), output)
+            for name in ("CMakeLists.txt", "Cargo.lock", "go.sum", "pom.xml", "build.gradle", "renv.lock", "analysis.Rmd"):
+                self.assertTrue((output / "source" / name).exists(), name)
 
     def test_export_manifest_records_skipped_large_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -60,6 +93,7 @@ class RuntimeCaptureTests(unittest.TestCase):
             root = Path(directory) / "project"
             root.mkdir()
             (root / "script.py").write_text("API_TOKEN = 'raw-source-secret'\nexternal_path = '/home/researcher/private/data.csv'\nprint('ok')\n", encoding="utf-8")
+            (root / "Makefile").write_text("API_TOKEN=raw-make-secret\nall:\n\t@echo ok\n", encoding="utf-8")
             (root / "config.json").write_text(
                 json.dumps({"api_key": "json-secret", "nested": {"password": "json-password"}, "argv": ["script.py", "--token", "argv-secret"]}),
                 encoding="utf-8",
@@ -70,6 +104,7 @@ class RuntimeCaptureTests(unittest.TestCase):
             text = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in output.rglob("*") if path.is_file())
             self.assertNotIn(str(root), text)
             self.assertNotIn("raw-source-secret", text)
+            self.assertNotIn("raw-make-secret", text)
             self.assertNotIn("json-secret", text)
             self.assertNotIn("json-password", text)
             self.assertNotIn("argv-secret", text)
@@ -86,18 +121,23 @@ class RuntimeCaptureTests(unittest.TestCase):
             (root / "script.py").write_text("print('ok')\n", encoding="utf-8")
             original = b"\x80\x00binary-checkpoint\xffraw-binary-secret\x00"
             (root / "model.pt").write_bytes(original)
+            live_script = b"PK\x03\x04\x00\x00MATLAB-live-script\xff"
+            (root / "analysis.mlx").write_bytes(live_script)
             result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
             output = Path(directory) / "package"
             export_run(root, Path(result["run_dir"]), output, include_data=True, sanitize=True)
 
             exported = output / "source" / "model.pt"
             self.assertEqual(exported.read_bytes(), original)
+            self.assertEqual((output / "source" / "analysis.mlx").read_bytes(), live_script)
             manifest = json.loads((output / "sanitization_manifest.json").read_text(encoding="utf-8"))
             record = next(item for item in manifest["skipped_files"] if item["path"] == "source/model.pt")
             self.assertEqual(record["reason"], "binary_content_not_rewritten")
             self.assertEqual(record["action"], "unchanged")
             self.assertEqual(record["size"], len(original))
             self.assertEqual(len(record["sha256"]), 64)
+            live_record = next(item for item in manifest["skipped_files"] if item["path"] == "source/analysis.mlx")
+            self.assertEqual(live_record["reason"], "binary_content_not_rewritten")
             self.assertNotIn("raw-binary-secret", (output / "sanitization_manifest.json").read_text(encoding="utf-8"))
 
     def test_symlinked_project_files_are_not_copied_or_read(self):

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.12
+
+- Make Windows absolute paths portable during export and sanitization even when a package is reviewed on another host.
+- Add `reproduce.cmd` alongside the POSIX shell and PowerShell scripts.
+- Preserve common R, MATLAB, Julia, Rust, Go, Java, Node, .NET and native-build manifests and lock files.
+- Capture safe `--version` output for recognized non-Python runtimes without executing arbitrary experiment binaries.
+- Keep MATLAB `.mlx` containers byte-for-byte intact during sanitized exports.
+
 ## v0.4.11
 
 - Replace the artifact-download action in the PyPI verification job with the GitHub CLI, removing the remaining `Buffer()` deprecation warning from release logs.

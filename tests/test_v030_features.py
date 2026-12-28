@@ -7,9 +7,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from researchpack.config import load_project_config
-from researchpack.environment import collect_dependency_files, resolve_command_executable
+from researchpack.environment import _package_managers, collect_dependency_files, resolve_command_executable
 from researchpack.exporter import _copy_project_files
 from researchpack.models import RunConfig
 from researchpack.recorder import RunRecorder
@@ -53,8 +54,12 @@ class V030FeatureTests(unittest.TestCase):
                 "private @ https://user:raw-password@example.invalid/pkg\nAPI_TOKEN=raw-token\n",
                 encoding="utf-8",
             )
+            (project / "Cargo.lock").write_text("name = 'example'\n", encoding="utf-8")
+            (project / "go.sum").write_text("example.invalid/module v1.0.0 h1:abc\n", encoding="utf-8")
             files = {item["path"]: item["content"] for item in collect_dependency_files(project)}
             self.assertIn("researchpack.toml", files)
+            self.assertIn("Cargo.lock", files)
+            self.assertIn("go.sum", files)
             self.assertNotIn("raw-password", files["requirements.txt"])
             self.assertNotIn("raw-token", files["requirements.txt"])
 
@@ -64,6 +69,17 @@ class V030FeatureTests(unittest.TestCase):
             os.path.normcase(resolve_command_executable(["python"], {"PATH": str(Path(sys.executable).parent)})),
             os.path.normcase(sys.executable),
         )
+
+    def test_environment_does_not_probe_arbitrary_experiment_executables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            with patch("researchpack.environment.resolve_command_executable", return_value=str(project / "experiment")), patch(
+                "researchpack.environment.run_capture"
+            ) as run_capture:
+                packages = _package_managers(project, ["experiment"], {"PATH": ""}, (), ())
+            self.assertEqual(packages["command_executable"], str(project / "experiment"))
+            self.assertNotIn("runtime_version", packages)
+            run_capture.assert_not_called()
 
     def test_project_config_loads_run_table(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -98,6 +114,7 @@ class V030FeatureTests(unittest.TestCase):
             run_dir = Path(run_line.split(":", 1)[1].strip())
             environment = json.loads((run_dir / "environment.json").read_text(encoding="utf-8"))
             self.assertEqual(os.path.normcase(environment["runtime"]["python_executable"]), os.path.normcase(sys.executable))
+            self.assertIn("runtime_version", environment["packages"])
 
     def test_timeout_terminates_process_tree_and_records_warning(self):
         with tempfile.TemporaryDirectory() as directory:

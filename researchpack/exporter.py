@@ -4,11 +4,12 @@ import os
 import json
 import re
 import shutil
+import subprocess
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from .inventory import DATA_SUFFIXES, IGNORE_DIRS, SOURCE_SUFFIXES
+from .inventory import DATA_SUFFIXES, IGNORE_DIRS, PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES, SOURCE_SUFFIXES
 from .report import write_report
 from .schema import validate_run_manifest
 from .utils import is_link_or_reparse_point, is_sensitive_name, read_json, redact_command, redact_text, sha256_file, utc_now, write_json
@@ -21,7 +22,10 @@ EXPORT_IGNORE_DIRS = IGNORE_DIRS | {
 EXPORT_DATA_DIRS = {"data", "datasets", "models", "weights", "checkpoints"}
 SOURCE_CODE_SUFFIXES = SOURCE_SUFFIXES - {".json", ".txt", ".ipynb"}
 _SANITIZE_PATH_KEYS = {"path", "project_root", "store_root", "cwd", "root", "python_executable", "command_executable", "profile", "startup"}
-_TEXT_SUFFIXES = SOURCE_SUFFIXES | {".log", ".html", ".jsonl", ".sh", ".ps1"}
+# MATLAB Live Scripts use an `.mlx` container even though they are source-like
+# project files. Keep them byte-for-byte intact during sanitized exports.
+_TEXT_SUFFIXES = (SOURCE_SUFFIXES - {".mlx"}) | {".log", ".html", ".jsonl", ".sh", ".ps1"}
+_TEXT_NAMES = PROJECT_MANIFEST_NAMES | {"dockerfile", "makefile", "justfile", "license"}
 _WINDOWS_PATH_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:\\[^\\/:*?\"<>|\r\n]+(?:\\[^\\/:*?\"<>|\r\n]+)*)")
 _POSIX_PATH_RE = re.compile(r"(?<![<:\w])/(?:[^/\s\"'<>]+/)+[^/\s\"'<>]+")
 
@@ -29,7 +33,9 @@ _POSIX_PATH_RE = re.compile(r"(?<![<:\w])/(?:[^/\s\"'<>]+/)+[^/\s\"'<>]+")
 def _should_copy_source(path: Path) -> bool:
     name = path.name.lower()
     suffix = path.suffix.lower()
-    if path.name in {"Dockerfile", "Makefile", "Justfile", "LICENSE"}:
+    if path.name in {"Dockerfile", "Makefile", "Justfile", "LICENSE"} or name in PROJECT_MANIFEST_NAMES:
+        return True
+    if suffix in PROJECT_MANIFEST_SUFFIXES:
         return True
     if suffix in SOURCE_CODE_SUFFIXES:
         return True
@@ -130,33 +136,66 @@ def _reproduce_scripts(output: Path, command: list[str]) -> None:
         "$ErrorActionPreference = 'Stop'\nSet-Location (Join-Path $PSScriptRoot 'source')\n" + ps_command + "\n",
         encoding="utf-8",
     )
+    windows_command = subprocess.list2cmdline(command)
+    (output / "reproduce.cmd").write_text(
+        "@echo off\r\nsetlocal\r\ncd /d \"%~dp0source\"\r\n" + windows_command + "\r\nif errorlevel 1 exit /b %errorlevel%\r\n",
+        encoding="utf-8",
+    )
+
+
+def _windows_absolute(value: str) -> bool:
+    return bool(re.match(r"^[A-Za-z]:[\\/]", value) or value.startswith(("\\\\", "//")))
+
+
+def _relative_to_project(value: str, project_root: Path) -> str | None:
+    """Return a project-relative path for POSIX or Windows text paths."""
+    text = str(value)
+    if _windows_absolute(text):
+        candidate = PureWindowsPath(text)
+        root_text = str(project_root)
+        if not _windows_absolute(root_text):
+            return None
+        try:
+            return candidate.relative_to(PureWindowsPath(root_text)).as_posix()
+        except ValueError:
+            return None
+    try:
+        candidate = Path(text)
+        if not candidate.is_absolute():
+            return None
+        return candidate.resolve().relative_to(project_root.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
 
 
 def _portable_command(command: list[str], project_root: Path) -> list[str]:
     """Replace absolute paths inside the project with paths relative to source/."""
     result: list[str] = []
-    root = project_root.resolve()
-    for value in command:
-        try:
-            candidate = Path(value)
-            if candidate.is_absolute() and candidate.resolve().is_relative_to(root):
-                result.append(candidate.resolve().relative_to(root).as_posix())
+    for index, value in enumerate(command):
+        if index == 0:
+            executable_name = PureWindowsPath(str(value)).name if _windows_absolute(str(value)) else Path(str(value)).name
+            portable_executable = {
+                "python.exe": "python", "python3.exe": "python3", "r.exe": "R", "rscript.exe": "Rscript",
+                "matlab.exe": "matlab", "bash.exe": "bash", "pwsh.exe": "pwsh", "powershell.exe": "powershell",
+            }.get(executable_name.lower())
+            if portable_executable is not None:
+                result.append(portable_executable)
                 continue
-        except (OSError, ValueError):
-            pass
-        result.append(value)
+        relative = _relative_to_project(str(value), project_root)
+        result.append(relative if relative is not None else value)
     return result
 
 
 def _sanitize_path_value(value: str, project_root: Path) -> str:
+    if _windows_absolute(value):
+        relative = _relative_to_project(value, project_root)
+        return "<project-root>/" + relative if relative is not None else "<external-path>"
     try:
         candidate = Path(value)
         if not candidate.is_absolute():
             return value
-        try:
-            return "<project-root>/" + candidate.resolve().relative_to(project_root).as_posix()
-        except (OSError, ValueError):
-            return "<external-path>"
+        relative = _relative_to_project(value, project_root)
+        return "<project-root>/" + relative if relative is not None else "<external-path>"
     except (OSError, ValueError):
         return value
 
@@ -271,7 +310,7 @@ def _sanitize_export(
                         )
                 path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
                 sanitized_files.append({"path": relative, "kind": "jsonl", "action": "rewritten"})
-            elif path.suffix.lower() in _TEXT_SUFFIXES:
+            elif path.suffix.lower() in _TEXT_SUFFIXES or path.name.lower() in _TEXT_NAMES:
                 text = path.read_text(encoding="utf-8", errors="replace")
                 path.write_text(_sanitize_text(text, project_root, run_dir, store_root, redact_patterns), encoding="utf-8")
                 sanitized_files.append({"path": relative, "kind": "text", "action": "rewritten"})
@@ -370,7 +409,7 @@ This package was generated by Research Repro Pack.
 - `environment.json` records the interpreter, packages, Git state and hardware snapshot.
 - `language_hooks.json` records R or MATLAB hook files when those runtimes were detected.
 - `source/` contains a source/configuration snapshot. Large data and model files are omitted unless explicitly requested.
-- `reproduce.ps1` and `reproduce.sh` contain the captured command.
+- `reproduce.ps1`, `reproduce.sh` and `reproduce.cmd` contain the captured command for PowerShell, POSIX shells and Windows Command Prompt.
 { '- `sanitization_manifest.json` records rewritten text files and binary files left byte-for-byte unchanged, including size and hash evidence.' if sanitize else '' }
 
 The data file hashes are evidence of what was used. Restore matching data files before running the reproduction script. Review `report.html` and the warnings before treating the result as reproducible.
