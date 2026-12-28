@@ -161,7 +161,7 @@ run easier to review and share. Every new manifest carries a checked schema
 version. A timed-out command records how its process tree was terminated and
 whether the operating system confirmed that it exited. The same status is
 visible in the report, export README and Dashboard. CI exercises the package
-on Ubuntu, Windows and macOS 15 across Python 3.10–3.14, while the R and
+on Ubuntu, Windows and macOS 14 across Python 3.10–3.14, while the R and
 MATLAB hooks escape values before writing JSONL evidence and close temporary
 files reliably.
 
