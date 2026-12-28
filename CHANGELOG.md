@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.13
+
+- Keep Bun's binary `bun.lockb` lockfile byte-for-byte intact during sanitized exports and record it in the binary audit manifest.
+- Add regression coverage for Bun lockfiles alongside MATLAB `.mlx` and model checkpoint preservation.
+
 ## v0.4.12
 
 - Make Windows absolute paths portable during export and sanitization even when a package is reviewed on another host.

@@ -25,7 +25,8 @@ _SANITIZE_PATH_KEYS = {"path", "project_root", "store_root", "cwd", "root", "pyt
 # MATLAB Live Scripts use an `.mlx` container even though they are source-like
 # project files. Keep them byte-for-byte intact during sanitized exports.
 _TEXT_SUFFIXES = (SOURCE_SUFFIXES - {".mlx"}) | {".log", ".html", ".jsonl", ".sh", ".ps1"}
-_TEXT_NAMES = PROJECT_MANIFEST_NAMES | {"dockerfile", "makefile", "justfile", "license"}
+_BINARY_MANIFEST_NAMES = {"bun.lockb"}
+_TEXT_NAMES = (PROJECT_MANIFEST_NAMES - _BINARY_MANIFEST_NAMES) | {"dockerfile", "makefile", "justfile", "license"}
 _WINDOWS_PATH_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:\\[^\\/:*?\"<>|\r\n]+(?:\\[^\\/:*?\"<>|\r\n]+)*)")
 _POSIX_PATH_RE = re.compile(r"(?<![<:\w])/(?:[^/\s\"'<>]+/)+[^/\s\"'<>]+")
 

@@ -123,6 +123,8 @@ class RuntimeCaptureTests(unittest.TestCase):
             (root / "model.pt").write_bytes(original)
             live_script = b"PK\x03\x04\x00\x00MATLAB-live-script\xff"
             (root / "analysis.mlx").write_bytes(live_script)
+            bun_lock = b"BUN_LOCK_BINARY\x00\xff"
+            (root / "bun.lockb").write_bytes(bun_lock)
             result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
             output = Path(directory) / "package"
             export_run(root, Path(result["run_dir"]), output, include_data=True, sanitize=True)
@@ -130,6 +132,7 @@ class RuntimeCaptureTests(unittest.TestCase):
             exported = output / "source" / "model.pt"
             self.assertEqual(exported.read_bytes(), original)
             self.assertEqual((output / "source" / "analysis.mlx").read_bytes(), live_script)
+            self.assertEqual((output / "source" / "bun.lockb").read_bytes(), bun_lock)
             manifest = json.loads((output / "sanitization_manifest.json").read_text(encoding="utf-8"))
             record = next(item for item in manifest["skipped_files"] if item["path"] == "source/model.pt")
             self.assertEqual(record["reason"], "binary_content_not_rewritten")
@@ -138,6 +141,8 @@ class RuntimeCaptureTests(unittest.TestCase):
             self.assertEqual(len(record["sha256"]), 64)
             live_record = next(item for item in manifest["skipped_files"] if item["path"] == "source/analysis.mlx")
             self.assertEqual(live_record["reason"], "binary_content_not_rewritten")
+            bun_record = next(item for item in manifest["skipped_files"] if item["path"] == "source/bun.lockb")
+            self.assertEqual(bun_record["reason"], "binary_content_not_rewritten")
             self.assertNotIn("raw-binary-secret", (output / "sanitization_manifest.json").read_text(encoding="utf-8"))
 
     def test_symlinked_project_files_are_not_copied_or_read(self):
