@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .inventory import PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES
+from .inventory import BINARY_MANIFEST_NAMES, IGNORE_DIRS, PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES
 from .utils import git_info, is_link_or_reparse_point, redact_environment, redact_text, run_capture, sha256_file, utc_now
 
 
@@ -123,7 +123,7 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
     }
     normalized_names = {name.lower() for name in names}
     found: list[dict[str, Any]] = []
-    ignored = {".git", ".venv", "venv", "node_modules", ".researchpack", "__pycache__"}
+    ignored = set(IGNORE_DIRS) | {".venv", "venv", "env", "node_modules", ".researchpack", "__pycache__"}
     for directory, dirs, filenames in os.walk(root, followlinks=False):
         current = Path(directory)
         dirs[:] = [
@@ -140,7 +140,7 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
                 with path.open("rb") as stream:
                     raw = stream.read(200_000)
                 record = {"path": path.relative_to(root).as_posix(), "size": size}
-                if b"\x00" in raw[:64 * 1024]:
+                if path.name.lower() in BINARY_MANIFEST_NAMES or b"\x00" in raw[:64 * 1024]:
                     digest, hash_mode, _ = sha256_file(path)
                     record.update({"binary": True, "sha256": digest, "hash_mode": hash_mode})
                 else:

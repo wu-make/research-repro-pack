@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.16
+
+- Make POSIX reproduction scripts compatible with BSD/macOS `dirname` and add real shell execution coverage.
+- Normalize `/usr/bin/env` interpreter commands and Windows paths using either slash direction.
+- Include multi-language manifests in source inventories and skip generated/data trees during dependency-file scans.
+- Keep binary lockfiles on the hash-audit path and bound dependency reads for predictable memory use.
+
 ## v0.4.15
 
 - Bound dependency-manifest reads to 200,000 bytes so large multi-language lockfiles do not consume unbounded memory during snapshots.

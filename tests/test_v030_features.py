@@ -59,10 +59,16 @@ class V030FeatureTests(unittest.TestCase):
             )
             (project / "Cargo.lock").write_text("name = 'example'\n", encoding="utf-8")
             (project / "go.sum").write_text("example.invalid/module v1.0.0 h1:abc\n", encoding="utf-8")
+            (project / "node_modules").mkdir()
+            (project / "node_modules" / "package-lock.json").write_text('"token": "should-not-be-scanned"', encoding="utf-8")
+            (project / "build").mkdir()
+            (project / "build" / "requirements.txt").write_text("hidden-package==1.0\n", encoding="utf-8")
             files = {item["path"]: item["content"] for item in collect_dependency_files(project)}
             self.assertIn("researchpack.toml", files)
             self.assertIn("Cargo.lock", files)
             self.assertIn("go.sum", files)
+            self.assertNotIn("node_modules/package-lock.json", files)
+            self.assertNotIn("build/requirements.txt", files)
             self.assertNotIn("raw-password", files["requirements.txt"])
             self.assertNotIn("raw-token", files["requirements.txt"])
 

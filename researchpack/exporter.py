@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from .inventory import DATA_SUFFIXES, IGNORE_DIRS, PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES, SOURCE_SUFFIXES
+from .inventory import BINARY_MANIFEST_NAMES, DATA_SUFFIXES, IGNORE_DIRS, PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES, SOURCE_SUFFIXES
 from .report import write_report
 from .schema import validate_run_manifest
 from .utils import is_link_or_reparse_point, is_sensitive_name, read_json, redact_command, redact_text, sha256_file, utc_now, write_json
@@ -27,10 +27,9 @@ _SANITIZE_PATH_KEYS = {"path", "project_root", "store_root", "cwd", "root", "pyt
 # MATLAB Live Scripts use an `.mlx` container even though they are source-like
 # project files. Keep them byte-for-byte intact during sanitized exports.
 _TEXT_SUFFIXES = (SOURCE_SUFFIXES - {".mlx"}) | (PROJECT_MANIFEST_SUFFIXES - {".xcodeproj"}) | {".log", ".html", ".jsonl", ".sh", ".ps1"}
-_BINARY_MANIFEST_NAMES = {"bun.lockb"}
-_TEXT_NAMES = (PROJECT_MANIFEST_NAMES - _BINARY_MANIFEST_NAMES) | {"dockerfile", "makefile", "justfile", "license"}
-_WINDOWS_PATH_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:\\[^\\/:*?\"<>|\r\n]+(?:\\[^\\/:*?\"<>|\r\n]+)*)")
-_POSIX_PATH_RE = re.compile(r"(?<![<:!\w/])/(?:[^/\s\"'<>]+/)+[^/\s\"'<>]+")
+_TEXT_NAMES = (PROJECT_MANIFEST_NAMES - BINARY_MANIFEST_NAMES) | {"dockerfile", "makefile", "justfile", "license"}
+_WINDOWS_PATH_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/][^\\/:*?\"<>|\r\n]+(?:[\\/][^\\/:*?\"<>|\r\n]+)*)")
+_POSIX_PATH_RE = re.compile(r"(?<![<:!\w/])/(?:[^/\s\"'<>]+/)*[^/\s\"'<>]+")
 
 
 def _should_copy_source(path: Path) -> bool:
@@ -133,7 +132,7 @@ def _reproduce_scripts(output: Path, command: list[str]) -> None:
     if not command or not command[0]:
         raise ValueError("Cannot create a reproduction script without a command")
     shell = output / "reproduce.sh"
-    bash_lines = ["#!/usr/bin/env bash", "set -euo pipefail", 'cd -- "$(dirname -- "$0")/source"']
+    bash_lines = ["#!/usr/bin/env bash", "set -euo pipefail", 'cd "$(dirname "$0")/source"']
     command_text = " ".join(_quote_posix(item) for item in command)
     if command[0] in {"python", "python3"}:
         alternate = "python3" if command[0] == "python" else "python"
@@ -244,6 +243,7 @@ def _portable_command(command: list[str], project_root: Path) -> list[str]:
                 "pwsh": "pwsh", "pwsh.exe": "pwsh", "powershell": "powershell", "powershell.exe": "powershell",
                 "node": "node", "node.exe": "node", "julia": "julia", "julia.exe": "julia",
                 "java": "java", "java.exe": "java", "ruby": "ruby", "ruby.exe": "ruby",
+                "env": "env", "env.exe": "env",
             }.get(executable_name.lower())
             if re.fullmatch(r"python3\.\d+(?:\.exe)?", executable_name.lower()):
                 portable_executable = "python3"
@@ -329,7 +329,7 @@ def _sanitize_text(text: str, project_root: Path, run_dir: Path, store_root: Pat
     ):
         result = result.replace(original, replacement)
     result = _WINDOWS_PATH_RE.sub("<external-path>", result)
-    result = _POSIX_PATH_RE.sub(lambda match: match.group(0) if match.group(0).startswith(("/report/", "/api/")) else "<external-path>", result)
+    result = _POSIX_PATH_RE.sub("<external-path>", result)
     return result
 
 

@@ -41,6 +41,7 @@ PROJECT_MANIFEST_SUFFIXES = {
     ".lock", ".sum", ".cmake", ".gradle", ".kts", ".sbt", ".csproj", ".fsproj", ".vbproj", ".sln",
     ".vcxproj", ".pbxproj", ".props", ".targets", ".prj", ".xcodeproj",
 }
+BINARY_MANIFEST_NAMES = {"bun.lockb"}
 
 
 def _walk_files(root: Path) -> Iterable[Path]:
@@ -89,7 +90,13 @@ def snapshot_files(root: Path, max_hash_bytes: int = 1_073_741_824) -> dict[str,
 def source_inventory(root: Path, max_hash_bytes: int = 1_073_741_824) -> list[dict[str, Any]]:
     result = []
     for path in _walk_files(root):
-        if path.suffix.lower() not in SOURCE_SUFFIXES and path.name not in {"Dockerfile", "Makefile", "Justfile"}:
+        name = path.name.lower()
+        if (
+            path.suffix.lower() not in SOURCE_SUFFIXES
+            and name not in PROJECT_MANIFEST_NAMES
+            and path.suffix.lower() not in PROJECT_MANIFEST_SUFFIXES
+            and name not in {"dockerfile", "makefile", "justfile"}
+        ):
             continue
         result.append(_file_record(path, root, max_hash_bytes))
     return sorted(result, key=lambda item: item["path"].lower())

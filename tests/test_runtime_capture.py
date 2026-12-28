@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from researchpack.exporter import _portable_command, _reproduce_scripts, _sanitize_path_value, export_run
+from researchpack.exporter import _portable_command, _reproduce_scripts, _sanitize_path_value, _sanitize_text, export_run
 from researchpack.environment import collect_dependency_files
 from researchpack.inventory import source_inventory
 from researchpack.models import RunConfig
@@ -66,6 +67,7 @@ class RuntimeCaptureTests(unittest.TestCase):
             _portable_command(["/opt/python/bin/python3", "/home/research/project/train.py"], Path("/home/research/project")),
             ["python3", "train.py"],
         )
+        self.assertEqual(_portable_command(["/usr/bin/env", "python3", "train.py"], Path("/home/research/project")), ["env", "python3", "train.py"])
 
     def test_reproduction_scripts_quote_arguments_and_enable_posix_execution(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -82,6 +84,18 @@ class RuntimeCaptureTests(unittest.TestCase):
             self.assertIn("@echo off", command_prompt)
             if os.name != "nt":
                 self.assertTrue(os.stat(output / "reproduce.sh").st_mode & stat.S_IXUSR)
+
+    @unittest.skipUnless(os.name != "nt" and shutil.which("bash"), "POSIX shell regression runs on Unix CI")
+    def test_reproduction_script_executes_on_posix_shell(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            source = output / "source"
+            source.mkdir()
+            (source / "capture.py").write_text("import pathlib, sys\npathlib.Path('captured.txt').write_text('|'.join(sys.argv[1:]), encoding='utf-8')\n", encoding="utf-8")
+            _reproduce_scripts(output, [sys.executable, "capture.py", "space value", "quote's value"])
+            completed = subprocess.run([shutil.which("bash"), str(output / "reproduce.sh")], cwd=output, capture_output=True, timeout=30)
+            self.assertEqual(completed.returncode, 0, completed.stderr.decode(errors="replace"))
+            self.assertEqual((source / "captured.txt").read_text(encoding="utf-8"), "space value|quote's value")
 
     @unittest.skipUnless(os.name == "nt", "native Windows shell regression runs on Windows CI")
     def test_reproduction_scripts_execute_with_windows_shells(self):
@@ -114,6 +128,9 @@ class RuntimeCaptureTests(unittest.TestCase):
             (root / "script.py").write_text("print('ok')\n", encoding="utf-8")
             for name in ("CMakeLists.txt", "Cargo.lock", "go.sum", "pom.xml", "build.gradle", "renv.lock", "analysis.Rmd"):
                 (root / name).write_text(f"manifest for {name}\n", encoding="utf-8")
+            inventory = {item["path"] for item in source_inventory(root)}
+            self.assertIn("Cargo.lock", inventory)
+            self.assertIn("build.gradle", inventory)
             result = RunRecorder(RunConfig(root, Path(directory) / "store", (sys.executable, "script.py"))).run()
             output = Path(directory) / "package"
             export_run(root, Path(result["run_dir"]), output)
@@ -139,7 +156,7 @@ class RuntimeCaptureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"
             root.mkdir()
-            (root / "script.py").write_text("API_TOKEN = 'raw-source-secret'\nexternal_path = '/home/researcher/private/data.csv'\nprint('ok')\n", encoding="utf-8")
+            (root / "script.py").write_text("API_TOKEN = 'raw-source-secret'\nexternal_path = '/home/researcher/private/data.csv'\nwindows_path = 'C:/private/windows/data.csv'\nurl = 'https://example.invalid/org/path'\nprint('ok')\n", encoding="utf-8")
             (root / "Makefile").write_text("API_TOKEN=raw-make-secret\nall:\n\t@echo ok\n", encoding="utf-8")
             (root / "project.csproj").write_text("<Project><ApiToken>raw-xml-secret</ApiToken></Project>\n", encoding="utf-8")
             (root / "config.json").write_text(
@@ -158,6 +175,8 @@ class RuntimeCaptureTests(unittest.TestCase):
             self.assertNotIn("json-password", text)
             self.assertNotIn("argv-secret", text)
             self.assertNotIn("/home/researcher/private/data.csv", text)
+            self.assertNotIn("C:/private/windows/data.csv", text)
+            self.assertIn("https://example.invalid/org/path", text)
             self.assertIn("<project-root>", text)
             sanitization = json.loads((output / "sanitization_manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(sanitization["schema_version"], "1")
