@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.15
+
+- Bound dependency-manifest reads to 200,000 bytes so large multi-language lockfiles do not consume unbounded memory during snapshots.
+
 ## v0.4.14
 
 - Mark `reproduce.sh` executable and normalize absolute POSIX and Windows interpreter paths for cross-host exports.
@@ -8,6 +12,7 @@
 - Add quoting, executable-bit, cross-host path and XML sanitization regression tests.
 - Make PowerShell, CMD and POSIX reproduction scripts executable with spaces, empty arguments and non-ASCII values.
 - Preserve URLs and shell shebangs during path sanitization, redact quoted JSON/TOML keys, and audit binary lockfiles by hash.
+- Bound dependency-file reads so large lockfiles are sampled without loading the whole file into memory.
 
 ## v0.4.13
 
