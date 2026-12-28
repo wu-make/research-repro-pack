@@ -17,6 +17,15 @@ class PackagingMetadataTests(unittest.TestCase):
         metadata = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(researchpack.__version__, metadata["project"]["version"])
 
+    def test_publish_workflow_closes_python_heredocs(self):
+        project = Path(__file__).resolve().parents[1]
+        workflow = (project / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+        starts = sum(line.strip() == "python - <<'PY'" for line in workflow.splitlines())
+        ends = sum(line.strip() == "PY" for line in workflow.splitlines())
+        self.assertGreater(starts, 0)
+        self.assertEqual(starts, ends)
+        self.assertIn("- name: Install the published package from public PyPI", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

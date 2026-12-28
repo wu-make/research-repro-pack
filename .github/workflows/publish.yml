@@ -55,6 +55,7 @@ jobs:
           if tag != f"v{version}":
               raise SystemExit(f"Tag {tag} does not match package version {version}")
           print(f"Publishing {tag} from the matching package version {version}")
+          PY
       - name: Verify tag is based on main
         run: |
           git fetch origin main --no-tags
@@ -146,6 +147,7 @@ jobs:
                   raise SystemExit(f"PyPI digest or size mismatch for {artifact.name}")
               print(f"verified {artifact.name} sha256={digest}")
           print(f"PyPI metadata is visible for {project} {version}")
+          PY
       - name: Install the published package from public PyPI
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}

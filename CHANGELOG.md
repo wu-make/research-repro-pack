@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.20
+
+- Close the PyPI publication tag/version and metadata-check heredocs so every
+  following release step runs as an independent shell step.
+- Keep the release workflow warning-free and verify the corrected gate in CI.
+
 ## v0.4.19
 
 - Redact and normalize Windows extended paths such as `\\?\C:` and `\\?\UNC:` in sanitized exports.
