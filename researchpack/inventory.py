@@ -19,7 +19,7 @@ IGNORE_DIRS = {
 }
 SOURCE_SUFFIXES = {
     ".py", ".pyi", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cpp", ".hpp", ".m", ".r", ".rmd", ".qmd", ".jl", ".go", ".rs",
-    ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".md", ".txt", ".sh", ".bat", ".cmd", ".ps1", ".ipynb", ".tex", ".mlx",
+    ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".md", ".txt", ".sh", ".bat", ".cmd", ".ps1", ".ipynb", ".tex", ".mlx", ".rproj",
 }
 DATA_SUFFIXES = {
     ".csv", ".tsv", ".xlsx", ".xls", ".parquet", ".feather", ".arrow", ".jsonl", ".json", ".npy", ".npz", ".h5", ".hdf5",
@@ -33,10 +33,14 @@ PROJECT_MANIFEST_NAMES = {
     "cmakelists.txt", "meson.build", "configure.ac", "configure", "makefile", "justfile",
     "package.swift", "package.resolved", "cargo.lock", "go.mod", "go.sum", "pom.xml",
     "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "build.sbt",
-    "gemfile", "gemfile.lock", "composer.json", "composer.lock", "renv.lock", "description", "namespace",
+    "gemfile", "gemfile.lock", "composer.json", "composer.lock", "renv.lock", "description", "namespace", ".rprofile",
     "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "vcpkg.json", "conanfile.txt", "conanfile.py",
+    "androidmanifest.xml", "directory.build.props", "directory.build.targets",
 }
-PROJECT_MANIFEST_SUFFIXES = {".lock", ".sum", ".cmake", ".gradle", ".gradle.kts", ".sbt", ".csproj", ".fsproj", ".vbproj", ".sln", ".vcxproj", ".xcodeproj"}
+PROJECT_MANIFEST_SUFFIXES = {
+    ".lock", ".sum", ".cmake", ".gradle", ".kts", ".sbt", ".csproj", ".fsproj", ".vbproj", ".sln",
+    ".vcxproj", ".pbxproj", ".props", ".targets", ".prj", ".xcodeproj",
+}
 
 
 def _walk_files(root: Path) -> Iterable[Path]:

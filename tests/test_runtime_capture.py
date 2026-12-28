@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -8,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from researchpack.exporter import _portable_command, _sanitize_path_value, export_run
+from researchpack.exporter import _portable_command, _reproduce_scripts, _sanitize_path_value, export_run
 from researchpack.environment import collect_dependency_files
 from researchpack.inventory import source_inventory
 from researchpack.models import RunConfig
@@ -59,6 +61,26 @@ class RuntimeCaptureTests(unittest.TestCase):
             _sanitize_path_value(r"D:\private\secret.csv", windows_root),
             "<external-path>",
         )
+        self.assertEqual(
+            _portable_command(["/opt/python/bin/python3", "/home/research/project/train.py"], Path("/home/research/project")),
+            ["python3", "train.py"],
+        )
+
+    def test_reproduction_scripts_quote_arguments_and_enable_posix_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            _reproduce_scripts(output, ["python", "train file.py", "--label", "O'Reilly", r"C:\data\input.csv"])
+            shell = (output / "reproduce.sh").read_text(encoding="utf-8")
+            powershell = (output / "reproduce.ps1").read_text(encoding="utf-8")
+            command_prompt = (output / "reproduce.cmd").read_text(encoding="utf-8")
+            self.assertIn("'train file.py'", shell)
+            self.assertIn("'O'\\''Reilly'", shell)
+            self.assertIn("'train file.py'", powershell)
+            self.assertIn("'O''Reilly'", powershell)
+            self.assertIn('"train file.py"', command_prompt)
+            self.assertIn("@echo off", command_prompt)
+            if os.name != "nt":
+                self.assertTrue(os.stat(output / "reproduce.sh").st_mode & stat.S_IXUSR)
 
     def test_export_copies_common_multilanguage_project_manifests(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -94,6 +116,7 @@ class RuntimeCaptureTests(unittest.TestCase):
             root.mkdir()
             (root / "script.py").write_text("API_TOKEN = 'raw-source-secret'\nexternal_path = '/home/researcher/private/data.csv'\nprint('ok')\n", encoding="utf-8")
             (root / "Makefile").write_text("API_TOKEN=raw-make-secret\nall:\n\t@echo ok\n", encoding="utf-8")
+            (root / "project.csproj").write_text("<Project><ApiToken>raw-xml-secret</ApiToken></Project>\n", encoding="utf-8")
             (root / "config.json").write_text(
                 json.dumps({"api_key": "json-secret", "nested": {"password": "json-password"}, "argv": ["script.py", "--token", "argv-secret"]}),
                 encoding="utf-8",
@@ -105,6 +128,7 @@ class RuntimeCaptureTests(unittest.TestCase):
             self.assertNotIn(str(root), text)
             self.assertNotIn("raw-source-secret", text)
             self.assertNotIn("raw-make-secret", text)
+            self.assertNotIn("raw-xml-secret", text)
             self.assertNotIn("json-secret", text)
             self.assertNotIn("json-password", text)
             self.assertNotIn("argv-secret", text)
@@ -113,6 +137,7 @@ class RuntimeCaptureTests(unittest.TestCase):
             sanitization = json.loads((output / "sanitization_manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(sanitization["schema_version"], "1")
             self.assertTrue(any(item["path"] == "run.json" for item in sanitization["sanitized_files"]))
+            self.assertTrue(any(item["path"] == "source/project.csproj" for item in sanitization["sanitized_files"]))
 
     def test_sanitized_export_audits_binary_files_without_rewriting(self):
         with tempfile.TemporaryDirectory() as directory:

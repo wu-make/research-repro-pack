@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import zipfile
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .inventory import DATA_SUFFIXES, IGNORE_DIRS, PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES, SOURCE_SUFFIXES
@@ -24,7 +24,7 @@ SOURCE_CODE_SUFFIXES = SOURCE_SUFFIXES - {".json", ".txt", ".ipynb"}
 _SANITIZE_PATH_KEYS = {"path", "project_root", "store_root", "cwd", "root", "python_executable", "command_executable", "profile", "startup"}
 # MATLAB Live Scripts use an `.mlx` container even though they are source-like
 # project files. Keep them byte-for-byte intact during sanitized exports.
-_TEXT_SUFFIXES = (SOURCE_SUFFIXES - {".mlx"}) | {".log", ".html", ".jsonl", ".sh", ".ps1"}
+_TEXT_SUFFIXES = (SOURCE_SUFFIXES - {".mlx"}) | (PROJECT_MANIFEST_SUFFIXES - {".xcodeproj"}) | {".log", ".html", ".jsonl", ".sh", ".ps1"}
 _BINARY_MANIFEST_NAMES = {"bun.lockb"}
 _TEXT_NAMES = (PROJECT_MANIFEST_NAMES - _BINARY_MANIFEST_NAMES) | {"dockerfile", "makefile", "justfile", "license"}
 _WINDOWS_PATH_RE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:\\[^\\/:*?\"<>|\r\n]+(?:\\[^\\/:*?\"<>|\r\n]+)*)")
@@ -133,6 +133,10 @@ def _reproduce_scripts(output: Path, command: list[str]) -> None:
         "#!/usr/bin/env bash\nset -euo pipefail\ncd \"$(dirname \"$0\")/source\"\n" + command_text + "\n",
         encoding="utf-8",
     )
+    try:
+        (output / "reproduce.sh").chmod((output / "reproduce.sh").stat().st_mode | 0o111)
+    except OSError:
+        pass
     (output / "reproduce.ps1").write_text(
         "$ErrorActionPreference = 'Stop'\nSet-Location (Join-Path $PSScriptRoot 'source')\n" + ps_command + "\n",
         encoding="utf-8",
@@ -160,6 +164,15 @@ def _relative_to_project(value: str, project_root: Path) -> str | None:
             return candidate.relative_to(PureWindowsPath(root_text)).as_posix()
         except ValueError:
             return None
+    if text.startswith("/"):
+        candidate = PurePosixPath(text)
+        root_text = str(project_root).replace("\\", "/")
+        if not root_text.startswith("/"):
+            return None
+        try:
+            return candidate.relative_to(PurePosixPath(root_text)).as_posix()
+        except ValueError:
+            return None
     try:
         candidate = Path(text)
         if not candidate.is_absolute():
@@ -176,8 +189,10 @@ def _portable_command(command: list[str], project_root: Path) -> list[str]:
         if index == 0:
             executable_name = PureWindowsPath(str(value)).name if _windows_absolute(str(value)) else Path(str(value)).name
             portable_executable = {
-                "python.exe": "python", "python3.exe": "python3", "r.exe": "R", "rscript.exe": "Rscript",
-                "matlab.exe": "matlab", "bash.exe": "bash", "pwsh.exe": "pwsh", "powershell.exe": "powershell",
+                "python": "python", "python.exe": "python", "python3": "python3", "python3.exe": "python3",
+                "r": "R", "r.exe": "R", "rscript": "Rscript", "rscript.exe": "Rscript",
+                "matlab": "matlab", "matlab.exe": "matlab", "bash": "bash", "bash.exe": "bash",
+                "pwsh": "pwsh", "pwsh.exe": "pwsh", "powershell": "powershell", "powershell.exe": "powershell",
             }.get(executable_name.lower())
             if portable_executable is not None:
                 result.append(portable_executable)
@@ -189,6 +204,9 @@ def _portable_command(command: list[str], project_root: Path) -> list[str]:
 
 def _sanitize_path_value(value: str, project_root: Path) -> str:
     if _windows_absolute(value):
+        relative = _relative_to_project(value, project_root)
+        return "<project-root>/" + relative if relative is not None else "<external-path>"
+    if value.startswith("/"):
         relative = _relative_to_project(value, project_root)
         return "<project-root>/" + relative if relative is not None else "<external-path>"
     try:

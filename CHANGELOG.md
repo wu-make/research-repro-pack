@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.14
+
+- Mark `reproduce.sh` executable and normalize absolute POSIX and Windows interpreter paths for cross-host exports.
+- Treat `.csproj`, `.sln`, Gradle, SBT, MSBuild, R project and related manifest files as text during sanitized exports.
+- Add XML tag redaction for secret-like values in project files.
+- Add quoting, executable-bit, cross-host path and XML sanitization regression tests.
+
 ## v0.4.13
 
 - Keep Bun's binary `bun.lockb` lockfile byte-for-byte intact during sanitized exports and record it in the binary audit manifest.
