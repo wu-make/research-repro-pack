@@ -190,6 +190,8 @@ class RuntimeCaptureTests(unittest.TestCase):
             summary = next(item for item in records if item.get("skipped"))
             self.assertEqual(summary["reason"], "source_inventory_file_cap")
             self.assertEqual(summary["max_files"], 1)
+            retained = [item for item in records if not item.get("skipped")]
+            self.assertEqual([item["path"] for item in retained], ["a.py"])
 
     def test_export_manifest_records_skipped_large_files(self):
         with tempfile.TemporaryDirectory() as directory:

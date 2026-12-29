@@ -48,12 +48,15 @@ SOURCE_INVENTORY_MAX_FILES = 200_000
 def _walk_files(root: Path) -> Iterable[Path]:
     for directory, dirs, files in os.walk(root, followlinks=False):
         current = Path(directory)
-        dirs[:] = [
-            name
-            for name in dirs
-            if name not in IGNORE_DIRS and not is_link_or_reparse_point(current / name)
-        ]
-        for name in files:
+        dirs[:] = sorted(
+            (
+                name
+                for name in dirs
+                if name not in IGNORE_DIRS and not is_link_or_reparse_point(current / name)
+            ),
+            key=str.casefold,
+        )
+        for name in sorted(files, key=str.casefold):
             path = current / name
             if is_link_or_reparse_point(path):
                 continue

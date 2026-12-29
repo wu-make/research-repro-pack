@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.24
+
+- Sort source-walker directories and filenames so source inventory caps retain
+  the same files across repeated scans.
+- Add a regression assertion for deterministic retention at the file-count cap.
+
 ## v0.4.23
 
 - Bound source inventory records to 200,000 files by default so very large
