@@ -26,6 +26,13 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertEqual(starts, ends)
         self.assertIn("- name: Install the published package from public PyPI", workflow)
 
+    def test_native_macos_workflow_uses_real_install(self):
+        project = Path(__file__).resolve().parents[1]
+        workflow = (project / ".github" / "workflows" / "macos-native.yml").read_text(encoding="utf-8")
+        self.assertIn("python -m pip install --disable-pip-version-check .", workflow)
+        self.assertIn("python -m researchpack --version", workflow)
+        self.assertNotIn("pip install --editable", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

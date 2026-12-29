@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.26
+
+- Make the optional native macOS workflow install the built project through
+  normal pip packaging and run a version smoke test before the test suite.
+- Add a packaging regression assertion so the native workflow cannot silently
+  return to editable installation.
+
 ## v0.4.25
 
 - Expose the dependency-manifest file-count cap through `researchpack.toml`,
