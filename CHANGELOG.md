@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.34
+
+- Preflight package names inside requirements and constraints files, including
+  bounded nested includes, before selecting a configured PyPI mirror.
+- Clamp direct Dashboard pagination calls to safe non-negative offsets and
+  positive page sizes.
+
 ## v0.4.33
 
 - Preflight configured package indexes against public PyPI and bypass stale or

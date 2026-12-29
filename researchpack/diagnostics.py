@@ -19,14 +19,81 @@ PUBLIC_PYPI_INDEX = "https://pypi.org/simple/"
 PUBLIC_PYPI_JSON = "https://pypi.org/pypi/{project}/json"
 _VERSION_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+){1,3})(?:[-_.]([0-9A-Za-z.-]+))?")
 _REQUIREMENT_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)\s*(?:\[|[<>=!~;,@\s]|$)")
+_REQUIREMENT_FILE_FLAGS = {"-r", "--requirement", "-c", "--constraint"}
+_MAX_PREFLIGHT_REQUIREMENT_FILE_BYTES = 2 * 1024 * 1024
+_MAX_PREFLIGHT_REQUIREMENT_FILES = 128
 
 
 def _requirement_project_name(value: str) -> str | None:
     text = str(value).strip()
-    if not text or text.startswith(("-", ".", "/", "\\")) or "://" in text:
+    if not text or text.startswith(("-", ".", "/", "\\")) or "://" in text or " @ " in text:
         return None
     match = _REQUIREMENT_NAME_RE.match(text)
     return match.group(1) if match else None
+
+
+def _requirement_projects(requirements: list[str], base_dir: Path | None = None) -> list[str]:
+    """Collect project names from package arguments and bounded requirement files."""
+    projects: list[str] = []
+    seen_projects: set[str] = set()
+    seen_files: set[Path] = set()
+    file_count = 0
+
+    def add_project(value: str) -> None:
+        project = _requirement_project_name(value)
+        if project and project.lower() not in seen_projects:
+            seen_projects.add(project.lower())
+            projects.append(project)
+
+    def read_file(value: str, parent: Path) -> None:
+        nonlocal file_count
+        value = value.split(" #", 1)[0].strip()
+        if file_count >= _MAX_PREFLIGHT_REQUIREMENT_FILES or not value or "://" in value:
+            return
+        path = Path(value).expanduser()
+        if not path.is_absolute():
+            path = parent / path
+        try:
+            path = path.resolve()
+            if path in seen_files or not path.is_file() or path.stat().st_size > _MAX_PREFLIGHT_REQUIREMENT_FILE_BYTES:
+                return
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return
+        seen_files.add(path)
+        file_count += 1
+        parse(text.splitlines(), path.parent)
+
+    def parse(values: list[str], current_dir: Path) -> None:
+        index = 0
+        while index < len(values):
+            token = str(values[index]).strip()
+            index += 1
+            if not token or token.startswith("#"):
+                continue
+            if token in _REQUIREMENT_FILE_FLAGS:
+                if index < len(values):
+                    read_file(str(values[index]).strip(), current_dir)
+                    index += 1
+                continue
+            matched_flag = False
+            for flag in ("--requirement=", "--constraint="):
+                if token.startswith(flag):
+                    read_file(token[len(flag):].strip(), current_dir)
+                    matched_flag = True
+                    break
+            if matched_flag:
+                continue
+            if token.startswith("-r") and len(token) > 2:
+                read_file(token[2:].strip(), current_dir)
+                continue
+            if token.startswith("-c") and len(token) > 2:
+                read_file(token[2:].strip(), current_dir)
+                continue
+            add_project(token.split(" #", 1)[0].strip())
+
+    parse(requirements, base_dir or Path.cwd())
+    return projects
 
 
 def pip_install_with_fallback(
@@ -47,10 +114,7 @@ def pip_install_with_fallback(
     force_public = False
     if allow_fallback and selected != public:
         diagnose_function = diagnose or diagnose_pypi
-        for requirement in requirements:
-            project_name = _requirement_project_name(requirement)
-            if not project_name:
-                continue
+        for project_name in _requirement_projects(requirements):
             try:
                 report = diagnose_function(project_name, selected, public, env=env)
             except Exception as exc:

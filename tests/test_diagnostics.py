@@ -60,6 +60,35 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["fallback_reason"], "stale-or-unreachable-index")
         self.assertEqual(len(calls), 1)
         self.assertIn("https://pypi.org/simple/", calls[0])
+
+    def test_pip_install_preflights_requirement_file(self):
+        calls = []
+
+        class Result:
+            returncode = 0
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return Result()
+
+        with tempfile.TemporaryDirectory() as directory:
+            requirements = Path(directory) / "requirements.txt"
+            nested = Path(directory) / "nested.txt"
+            constraints = Path(directory) / "constraints.txt"
+            requirements.write_text("# pinned experiment tools\n-r nested.txt # nested include\n", encoding="utf-8")
+            nested.write_text("research-repro-pack>=0.1\n-c constraints.txt\n", encoding="utf-8")
+            constraints.write_text("example-package==2\n", encoding="utf-8")
+            result = pip_install_with_fallback(
+                ["-r", str(requirements)],
+                index_url="https://mirror.example/simple/",
+                runner=runner,
+                diagnose=lambda *args, **kwargs: {"status": "stale", "selected_latest": "0.4.32", "public_latest": "0.4.34"},
+            )
+        self.assertTrue(result["preflight_forced_public"])
+        self.assertEqual([item["project"] for item in result["preflight"]], ["research-repro-pack", "example-package"])
+        self.assertEqual(len(calls), 1)
+        self.assertIn("https://pypi.org/simple/", calls[0])
+
     def test_empty_environment_does_not_fall_back_to_process_environment(self):
         from researchpack.diagnostics import _pip_config_index
 

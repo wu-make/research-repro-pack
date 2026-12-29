@@ -80,6 +80,25 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual(detail["pagination"]["data_usage"]["total"], 5000)
             self.assertTrue(detail["pagination"]["data_usage"]["has_more"])
 
+    def test_dashboard_direct_pagination_clamps_invalid_bounds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-1"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-1", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            (run_dir / "data_usage.json").write_text(json.dumps([{"path": "input.csv"}]), encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            server = DashboardServer(root, store)
+            page = server.runs(limit=-3, offset=-2)
+            detail = server.detail("run-1", limit=-3, offset=-2)
+            self.assertEqual(page["limit"], 1)
+            self.assertEqual(page["offset"], 0)
+            self.assertEqual(detail["pagination"]["data_usage"]["limit"], 1)
+            self.assertEqual(detail["pagination"]["data_usage"]["offset"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

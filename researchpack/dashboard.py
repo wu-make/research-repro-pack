@@ -103,6 +103,8 @@ def _iter_json_array(path: Path):
 
 def _json_array_page(path: Path, limit: int, offset: int) -> tuple[list[Any], dict[str, Any]]:
     """Read only one page while retaining a bounded number of array members."""
+    limit = max(1, int(limit))
+    offset = max(0, int(offset))
     items: list[Any] = []
     total = 0
     for value in _iter_json_array(path):
@@ -195,6 +197,8 @@ class DashboardServer:
         paths = _run_directories(self.store)
         if limit is None:
             return [_run_summary(path) for path in paths]
+        limit = max(1, int(limit))
+        offset = max(0, int(offset))
         selected = paths[offset:offset + limit]
         return {
             "items": [_run_summary(path) for path in selected],
@@ -210,6 +214,9 @@ class DashboardServer:
         path = self.store / "runs" / run_id
         if not path.is_dir() or not (path / "run.json").exists():
             return None
+        if limit is not None:
+            limit = max(1, int(limit))
+            offset = max(0, int(offset))
         return _run_detail(path, limit, offset)
 
     def make_server(self, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
