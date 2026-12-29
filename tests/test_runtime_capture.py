@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from researchpack.exporter import _portable_command, _reproduce_scripts, _sanitize_path_value, _sanitize_text, export_run
 from researchpack.environment import collect_dependency_files
-from researchpack.inventory import source_inventory
+from researchpack.inventory import snapshot_files, source_inventory
 from researchpack.models import RunConfig
 from researchpack.recorder import RunRecorder
 from researchpack.utils import is_link_or_reparse_point
@@ -192,6 +192,16 @@ class RuntimeCaptureTests(unittest.TestCase):
             self.assertEqual(summary["max_files"], 1)
             retained = [item for item in records if not item.get("skipped")]
             self.assertEqual([item["path"] for item in retained], ["a.py"])
+
+    def test_snapshot_files_bounds_record_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "a.py").write_text("print('a')\n", encoding="utf-8")
+            (root / "b.py").write_text("print('b')\n", encoding="utf-8")
+            records = snapshot_files(root, max_files=1)
+            self.assertEqual(set(records) - {"<snapshot>"}, {"a.py"})
+            self.assertEqual(records["<snapshot>"]["reason"], "snapshot_file_cap")
+            self.assertEqual(records["<snapshot>"]["scanned_files"], 1)
 
     def test_export_manifest_records_skipped_large_files(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.31
+
+- Add a default file-count cap and explicit audit record to the public
+  `snapshot_files()` API so direct callers cannot grow an unbounded inventory
+  for a very large repository.
+- Add regression coverage for the snapshot cap and update package metadata.
+
 ## v0.4.30
 
 - Move the optional native macOS workflow to the Intel `macos-15-intel`

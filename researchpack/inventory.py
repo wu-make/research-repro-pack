@@ -80,14 +80,37 @@ def _file_record(path: Path, root: Path, max_hash_bytes: int) -> dict[str, Any]:
     }
 
 
-def snapshot_files(root: Path, max_hash_bytes: int = 1_073_741_824) -> dict[str, dict[str, Any]]:
+def snapshot_files(
+    root: Path,
+    max_hash_bytes: int = 1_073_741_824,
+    max_files: int | None = SOURCE_INVENTORY_MAX_FILES,
+) -> dict[str, dict[str, Any]]:
+    """Hash project files with a deterministic file-count cap.
+
+    The snapshot API is public and can be called independently of the CLI, so
+    it needs the same large-repository guard as the source inventory API.
+    ``<snapshot>`` is reserved for the explicit cap record.
+    """
+    if max_files is not None and max_files < 0:
+        raise ValueError("max_files must be non-negative or None")
     result: dict[str, dict[str, Any]] = {}
+    scanned_files = 0
     for path in _walk_files(root):
+        if max_files is not None and scanned_files >= max_files:
+            result["<snapshot>"] = {
+                "path": "<snapshot>",
+                "skipped": True,
+                "reason": "snapshot_file_cap",
+                "scanned_files": scanned_files,
+                "max_files": max_files,
+            }
+            break
         relative = relative_or_absolute(path, root)
         try:
             result[relative] = _file_record(path, root, max_hash_bytes)
         except OSError:
             continue
+        scanned_files += 1
     return result
 
 
