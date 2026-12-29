@@ -15,7 +15,7 @@ from .models import RunConfig
 from .recorder import RunRecorder
 from .report import write_report
 from .schema import validate_run_manifest
-from .diagnostics import diagnose_pypi, format_diagnostic
+from .diagnostics import diagnose_pypi, format_diagnostic, pip_install_with_fallback
 from .security import audit_dependencies
 from .utils import natural_path, read_json, write_json
 
@@ -89,6 +89,12 @@ def _build_parser() -> argparse.ArgumentParser:
     mirror.add_argument("--public-index-url", default="https://pypi.org/simple/")
     mirror.add_argument("--json", action="store_true")
     mirror.add_argument("--strict", action="store_true", help="镜像落后或网络错误时返回失败")
+
+    pip_install = commands.add_parser("pip-install", help="使用当前镜像安装，失败时自动回退到公共 PyPI")
+    pip_install.add_argument("--index-url", default=None)
+    pip_install.add_argument("--public-index-url", default="https://pypi.org/simple/")
+    pip_install.add_argument("--no-fallback", action="store_true")
+    pip_install.add_argument("packages", nargs=argparse.REMAINDER, help="包名或 requirements，建议放在 -- 之后")
 
     security = commands.add_parser("audit-dependencies", help="通过 OSV 扫描项目直接依赖")
     security.add_argument("--project", default=".")
@@ -183,6 +189,18 @@ def main(argv: list[str] | None = None) -> int:
             report = diagnose_pypi(args.project, args.index_url, args.public_index_url)
             print(json.dumps(report, ensure_ascii=False, indent=2) if args.json else format_diagnostic(report))
             return 1 if args.strict and report.get("status") in {"stale", "mirror-unreachable"} else 0
+        if args.command == "pip-install":
+            packages = list(args.packages)
+            if packages and packages[0] == "--":
+                packages = packages[1:]
+            result = pip_install_with_fallback(
+                packages,
+                index_url=args.index_url,
+                public_index_url=args.public_index_url,
+                allow_fallback=not args.no_fallback,
+            )
+            print(json.dumps({key: value for key, value in result.items() if key != "command"}, ensure_ascii=False, indent=2))
+            return int(result["returncode"])
         if args.command == "audit-dependencies":
             project = natural_path(args.project)
             if not project.is_dir():

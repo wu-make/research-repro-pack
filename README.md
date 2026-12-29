@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.31 source archive is also installable directly from GitHub when PyPI is
+The v0.4.32 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.31.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.32.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -71,6 +71,15 @@ researchpack diagnose-pypi --json
 The report lists the effective index, latest versions seen by each index and a
 safe public-index installation command. Add `--strict` in automation when a
 stale mirror should fail the check.
+
+For an installation that automatically retries public PyPI after a configured
+mirror returns a pip error, use the built-in wrapper:
+
+```bash
+python -m researchpack pip-install -- research-repro-pack
+```
+
+Use `--no-fallback` when a private index is mandatory.
 
 Run the dependency security scan against the project's direct dependencies:
 
@@ -162,10 +171,10 @@ version. A timed-out command records how its process tree was terminated and
 whether the operating system confirmed that it exited. The same status is
 visible in the report, export README and Dashboard. CI exercises the package
 on Ubuntu and Windows across Python 3.10–3.14, while portable POSIX/BSD shell
-behavior is covered by the script regression. The hosted macOS runner is
-currently unavailable for this repository. The R and
-MATLAB hooks escape values before writing JSONL evidence and close temporary
-files reliably.
+behavior is covered by the script regression. The optional native macOS
+workflow runs on `macos-15-intel` with Python 3.11. The R and MATLAB hooks
+escape values before writing JSONL evidence, record read/write direction and
+close temporary files reliably.
 
 The repository also includes a manually triggered `macos-native` workflow on
 `macos-15-intel`. It runs the full smoke suite on Python 3.11 using one real
@@ -216,6 +225,9 @@ recorded in the run evidence and can be adjusted with
 The standalone `snapshot` command applies the same default cap and writes a
 `<snapshot>` audit record when it stops at the limit.
 
+The Dashboard paginates run lists and large evidence arrays. Its API accepts
+`limit` and `offset` query parameters and caps a page at 200 records.
+
 The recorder redacts values following common secret-like flags such as
 `--token`, `--password`, and `--api-key`. Environment variables with secret-like
 names are redacted as well, including known values in captured standard output
@@ -228,6 +240,7 @@ runtime may still be printed by a program, so review output logs before sharing.
 For Python processes, the runtime hook observes file openings, subprocess commands, `argparse` results, and files written during the run. It also records the resolved experiment executable, package information from that Python interpreter, optional Conda export, Git commit and dirty state, GPU information when `nvidia-smi` is available, and dependency files such as `pyproject.toml`, `researchpack.toml` or `requirements.txt`.
 
 R commands receive a temporary `R_PROFILE_USER` profile that records common `read.csv`, `read.delim`, `readRDS`, `load`, `source`, `write.csv`, and `saveRDS` calls. MATLAB commands receive a temporary startup path and an `fopen` wrapper. Both hooks write JSONL evidence inside the run directory and never change the project source. The manifest records when a runtime bypasses its hook, such as `R --vanilla` or a MATLAB invocation that skips startup files.
+The required Ubuntu CI installs real R and GNU Octave to exercise the R hook and the MATLAB-compatible hook path. Proprietary MATLAB itself remains an optional environment-specific validation because GitHub-hosted runners do not include it.
 
 For shell and other native commands, the command, process start, standard output, generated files, and environment remain available. On Linux, `--native-trace` adds `strace` file-open evidence when `strace` is installed. If it is unavailable, the run stays valid and includes a warning explaining the limitation.
 
@@ -328,7 +341,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.31`. It hardens cross-platform path handling,
+The latest PyPI release is `v0.4.32`. It hardens cross-platform path handling,
 adds native Windows reproduction scripts, captures safe non-Python toolchain
 versions, preserves common multi-language manifests, enables direct POSIX
 reproduction scripts, and sanitizes XML project secrets. It also preserves

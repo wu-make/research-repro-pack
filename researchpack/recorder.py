@@ -57,6 +57,8 @@ class RunRecorder:
             hook_path = str(self.run_dir)
             existing_matlab_path = env.get("MATLABPATH", "")
             env["MATLABPATH"] = hook_path + (os.pathsep + existing_matlab_path if existing_matlab_path else "")
+            existing_octave_path = env.get("OCTAVE_PATH", "")
+            env["OCTAVE_PATH"] = hook_path + (os.pathsep + existing_octave_path if existing_octave_path else "")
         return env
 
     def _write_streaming(self, stream, target: Path, console_stream, redact_values: tuple[str, ...] = ()) -> str:

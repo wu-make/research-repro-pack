@@ -11,7 +11,7 @@ def detect_language(command: list[str]) -> str:
     executable = Path(command[0]).name.lower() if command else ""
     if executable in {"r", "rscript", "r.exe", "rscript.exe"} or " rscript " in f" {text} ":
         return "r"
-    if executable.startswith("matlab") or " matlab " in f" {text} ":
+    if executable.startswith("matlab") or executable in {"octave", "octave-cli", "octave.exe", "octave-cli.exe"} or " matlab " in f" {text} ":
         return "matlab"
     if executable in {"python", "python3", "python.exe", "python3.exe"} or executable.startswith("python"):
         return "python"
@@ -36,13 +36,15 @@ if (nzchar(.researchpack_original_profile) && file.exists(.researchpack_original
   x <- gsub("\\n", "\\\\n", x, fixed = TRUE)
   gsub("\\t", "\\\\t", x, fixed = TRUE)
 }
-.researchpack_emit <- function(event, path = "", mode = "", api = "R") {
+.researchpack_emit <- function(event, path = "", mode = "", api = "R", reads = FALSE, writes = FALSE) {
   if (!nzchar(.researchpack_run_dir)) return(invisible(NULL))
   target <- file.path(.researchpack_run_dir, "runtime_events.jsonl")
-  line <- sprintf('{"time":"%s","pid":%s,"event":"%s","path":"%s","mode":"%s","api":"%s"}',
+  reads_value <- if (isTRUE(reads)) "true" else "false"
+  writes_value <- if (isTRUE(writes)) "true" else "false"
+  line <- sprintf('{"time":"%s","pid":%s,"event":"%s","path":"%s","mode":"%s","api":"%s","reads":%s,"writes":%s}',
                   .researchpack_escape(format(Sys.time(), tz = "UTC", usetz = TRUE)),
                   Sys.getpid(), .researchpack_escape(event), .researchpack_escape(path),
-                  .researchpack_escape(mode), .researchpack_escape(api))
+                  .researchpack_escape(mode), .researchpack_escape(api), reads_value, writes_value)
   con <- NULL
   tryCatch({
     con <- base::file(target, open = "a")
@@ -55,7 +57,10 @@ if (nzchar(.researchpack_original_profile) && file.exists(.researchpack_original
 .researchpack_log <- function(path, mode = "r", api = "R") {
   if (length(path) && nzchar(as.character(path)[1])) {
     resolved <- normalizePath(path[1], winslash = "/", mustWork = FALSE)
-    .researchpack_emit("file_access", path = resolved, mode = mode, api = api)
+    mode_text <- tolower(as.character(mode)[1])
+    reads <- grepl("r|\\+", mode_text)
+    writes <- grepl("w|a|\\+", mode_text)
+    .researchpack_emit("file_access", path = resolved, mode = mode, api = api, reads = reads, writes = writes)
   }
 }
 .researchpack_emit("process_start", path = getwd(), mode = "", api = "R")
@@ -114,7 +119,7 @@ if ~isempty(run_dir)
         end
         safe_pwd = strrep(pwd, '\', '\\');
         safe_pwd = strrep(safe_pwd, '"', '\\"');
-        fprintf(fid, '{"time":"%s","pid":%d,"event":"process_start","path":"%s","mode":"","api":"MATLAB"}\n', datestr(now, 31), pid_value, safe_pwd);
+        fprintf(fid, '{"time":"%s","pid":%d,"event":"process_start","path":"%s","mode":"","api":"MATLAB","reads":false,"writes":false}\n', datestr(now, 31), pid_value, safe_pwd);
         builtin('fclose', fid);
     end
 end
@@ -146,12 +151,18 @@ if fid >= 0
     safe_path = strrep(safe_path, '"', '\\"');
     safe_mode = strrep(char(mode_value), '\', '\\');
     safe_mode = strrep(safe_mode, '"', '\\"');
+    reads_value = ~isempty(regexp(lower(char(mode_value)), 'r|\\+', 'once'));
+    writes_value = ~isempty(regexp(lower(char(mode_value)), 'w|a|\\+', 'once'));
+    reads_text = 'false';
+    writes_text = 'false';
+    if reads_value, reads_text = 'true'; end
+    if writes_value, writes_text = 'true'; end
     pid_value = 0;
     try
         pid_value = feature('getpid');
     catch
     end
-    fprintf(fid, '{"time":"%s","pid":%d,"event":"file_access","path":"%s","mode":"%s","api":"MATLAB:fopen"}\n', datestr(now, 31), pid_value, safe_path, safe_mode);
+    fprintf(fid, '{"time":"%s","pid":%d,"event":"file_access","path":"%s","mode":"%s","api":"MATLAB:fopen","reads":%s,"writes":%s}\n', datestr(now, 31), pid_value, safe_path, safe_mode, reads_text, writes_text);
     builtin('fclose', fid);
 end
 end
@@ -183,7 +194,7 @@ def prepare_language_hooks(run_dir: Path, command: list[str]) -> dict[str, Any]:
         result.update({"enabled": True, "files": [str(profile)], "profile": str(profile), "warnings": ["R --vanilla or startup policy can bypass the profile hook."]})
     elif language == "matlab":
         hooks = write_matlab_hooks(run_dir)
-        result.update({"enabled": True, "files": [str(path) for path in hooks.values()], "startup": str(hooks["startup"]), "warnings": ["MATLAB startup loading depends on the invocation mode. The command and recent output files remain the fallback evidence."]})
+        result.update({"enabled": True, "files": [str(path) for path in hooks.values()], "startup": str(hooks["startup"]), "warnings": ["MATLAB or Octave startup loading depends on the invocation mode. The command and recent output files remain the fallback evidence."]})
     elif language in {"shell", "other"}:
         result["warnings"] = ["No language-specific hook was installed. Use --native-trace on Linux when available."]
     else:

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.32
+
+- Correct macOS workflow documentation and CI comments after successful
+  `macos-15-intel` validation.
+- Add bounded Dashboard pagination for run lists and large evidence arrays.
+- Add `pip-install` with automatic public PyPI retry after a configured index
+  returns an installation error.
+- Record `reads` and `writes` in R and MATLAB/Octave hook events and add real R
+  plus MATLAB-compatible Octave runtime smoke coverage in CI.
+
 ## v0.4.31
 
 - Add a default file-count cap and explicit audit record to the public

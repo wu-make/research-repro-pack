@@ -20,6 +20,41 @@ PUBLIC_PYPI_JSON = "https://pypi.org/pypi/{project}/json"
 _VERSION_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+){1,3})(?:[-_.]([0-9A-Za-z.-]+))?")
 
 
+def pip_install_with_fallback(
+    requirements: list[str],
+    index_url: str | None = None,
+    public_index_url: str = PUBLIC_PYPI_INDEX,
+    env: Mapping[str, str] | None = None,
+    allow_fallback: bool = True,
+    runner: Callable[..., Any] = subprocess.run,
+) -> dict[str, Any]:
+    """Install requirements and retry public PyPI when a configured index fails."""
+    if not requirements:
+        raise ValueError("at least one package requirement is required")
+    selected = effective_index_url(index_url, env)
+    public = normalize_index_url(public_index_url)
+    command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--index-url", selected, *requirements]
+    first = runner(command, env=dict(env) if env is not None else None, check=False)
+    first_raw_code = getattr(first, "returncode", 1)
+    first_code = 0 if first_raw_code == 0 else int(first_raw_code or 1)
+    result: dict[str, Any] = {
+        "selected_index": selected,
+        "public_index": public,
+        "fallback_attempted": False,
+        "selected_returncode": first_code,
+        "returncode": first_code,
+        "command": command,
+    }
+    if first_code == 0 or not allow_fallback or selected == public:
+        return result
+    fallback_command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--index-url", public, *requirements]
+    fallback = runner(fallback_command, env=dict(env) if env is not None else None, check=False)
+    fallback_raw_code = getattr(fallback, "returncode", 1)
+    fallback_code = 0 if fallback_raw_code == 0 else int(fallback_raw_code or 1)
+    result.update({"fallback_attempted": True, "fallback_returncode": fallback_code, "returncode": fallback_code, "command": fallback_command})
+    return result
+
+
 def normalize_index_url(value: str) -> str:
     """Return an index URL with credentials removed and one trailing slash."""
     parsed = urllib.parse.urlsplit(str(value).strip())

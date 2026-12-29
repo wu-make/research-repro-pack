@@ -6,7 +6,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .schema import validate_run_manifest
 from .utils import read_json
@@ -42,7 +42,26 @@ def _run_summary(path: Path) -> dict[str, Any]:
     }
 
 
-def _run_detail(path: Path) -> dict[str, Any]:
+def _bounded_page(value: str | None, default: int = 50, maximum: int = 200) -> int:
+    try:
+        parsed = int(value) if value is not None else default
+    except ValueError:
+        parsed = default
+    return max(1, min(parsed, maximum))
+
+
+def _offset(value: str | None) -> int:
+    try:
+        return max(0, int(value or 0))
+    except ValueError:
+        return 0
+
+
+def _page(items: list[Any], limit: int, offset: int) -> tuple[list[Any], dict[str, Any]]:
+    return items[offset:offset + limit], {"total": len(items), "limit": limit, "offset": offset, "has_more": offset + limit < len(items)}
+
+
+def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[str, Any]:
     run = read_json(path / "run.json", {}) or {}
     schema_errors = validate_run_manifest(run)
     environment = read_json(path / "environment.json", {}) or {}
@@ -52,7 +71,7 @@ def _run_detail(path: Path) -> dict[str, Any]:
     metrics = read_json(path / "metrics.json", []) or []
     language_hooks = read_json(path / "language_hooks.json", {}) or {}
     packages = environment.get("packages", {}) if isinstance(environment.get("packages", {}), dict) else {}
-    return {
+    result = {
         "run": run,
         "schema_valid": not schema_errors,
         "schema_errors": schema_errors,
@@ -72,6 +91,11 @@ def _run_detail(path: Path) -> dict[str, Any]:
         "metrics": metrics,
         "report_url": f"/report/{path.name}",
     }
+    if limit is not None:
+        for key in ("data_usage", "artifacts", "parameters", "metrics"):
+            result[key], metadata = _page(result[key], limit, offset)
+            result.setdefault("pagination", {})[key] = metadata
+    return result
 
 
 PAGE = r'''<!doctype html>
@@ -81,22 +105,23 @@ PAGE = r'''<!doctype html>
 :root{color-scheme:dark;--bg:#10151c;--panel:#18212b;--line:#2b3947;--text:#e6edf3;--muted:#91a4b7;--accent:#6ee7b7;--warn:#fbbf24;--bad:#fb7185}
 *{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#0d1218,#142331);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
 .wrap{max-width:1240px;margin:0 auto;padding:32px 20px}.hero{display:flex;justify-content:space-between;gap:20px;align-items:flex-end;margin-bottom:24px}.eyebrow{color:var(--accent);letter-spacing:.12em;text-transform:uppercase;font-size:12px;font-weight:700}.hero h1{font-size:32px;line-height:1.15;margin:8px 0}.hero p{color:var(--muted);margin:0;max-width:720px}.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:20px 0}.card,.panel{background:rgba(24,33,43,.9);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 35px rgba(0,0,0,.18)}.card{padding:16px}.card strong{display:block;font-size:25px}.card span{color:var(--muted);font-size:12px}.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(320px,.9fr);gap:16px}.panel{padding:16px;overflow:hidden}.panel h2{font-size:16px;margin:0 0 12px}.table-wrap{overflow:auto}.runs{width:100%;border-collapse:collapse}.runs th,.runs td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.runs th{color:var(--muted);font-size:12px;font-weight:600}.runs tr{cursor:pointer}.runs tr:hover{background:#223140}.status{font-size:11px;padding:3px 8px;border-radius:99px;background:#263442}.status.succeeded{color:var(--accent);background:#12362f}.status.failed{color:var(--bad);background:#3b1c28}.muted{color:var(--muted)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}.detail dl{display:grid;grid-template-columns:125px 1fr;gap:7px;margin:0 0 14px}.detail dt{color:var(--muted)}.detail dd{margin:0}.list{max-height:220px;overflow:auto;padding-left:18px}.bar{height:8px;border-radius:99px;background:#253443;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#60a5fa)}.pill{display:inline-block;margin:2px 4px 2px 0;padding:3px 7px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:11px}.empty{color:var(--muted);padding:18px 0}.error{color:var(--bad)}@media(max-width:1050px){.cards{grid-template-columns:repeat(3,1fr)}}@media(max-width:850px){.cards{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.hero{display:block}}
-</style></head><body><main class="wrap"><section class="hero"><div><div class="eyebrow">Research Repro Pack</div><h1>Experiment evidence, at a glance</h1><p>Local audit dashboard for captured commands, environments, data inputs, artifacts and warnings. Everything is served from the project store.</p></div><div class="muted" id="updated">Loading…</div></section><section class="cards" id="cards"></section><section class="grid"><section class="panel"><h2>Runs</h2><div class="table-wrap"><table class="runs"><thead><tr><th>Status</th><th>Started</th><th>Language</th><th>Duration</th><th>Data</th><th>Command</th></tr></thead><tbody id="runs"></tbody></table></div></section><section class="panel detail" id="detail"><h2>Run details</h2><div class="empty">Select a run to inspect its evidence.</div></section></section></main>
+</style></head><body><main class="wrap"><section class="hero"><div><div class="eyebrow">Research Repro Pack</div><h1>Experiment evidence, at a glance</h1><p>Local audit dashboard for captured commands, environments, data inputs, artifacts and warnings. Everything is served from the project store.</p></div><div class="muted" id="updated">Loading…</div></section><section class="cards" id="cards"></section><section class="grid"><section class="panel"><h2>Runs</h2><div class="table-wrap"><table class="runs"><thead><tr><th>Status</th><th>Started</th><th>Language</th><th>Duration</th><th>Data</th><th>Command</th></tr></thead><tbody id="runs"></tbody></table></div><div id="run-pagination" class="muted"></div></section><section class="panel detail" id="detail"><h2>Run details</h2><div class="empty">Select a run to inspect its evidence.</div></section></section></main>
 <script>
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>v===undefined||v===null?'—':esc(v);
-let runs=[];
-async function loadRuns(){
-  const response=await fetch('/api/runs'); if(!response.ok) throw new Error('Cannot load runs'); runs=await response.json();
-  const total=runs.length, success=runs.filter(x=>x.status==='succeeded').length, data=runs.reduce((n,x)=>n+(x.data_candidate_count||0),0), warnings=runs.reduce((n,x)=>n+(x.warnings_count||0),0), valid=runs.filter(x=>x.schema_valid).length;
+let runs=[], runOffset=0, runPageSize=50;
+async function loadRuns(offset=0){
+  const response=await fetch(`/api/runs?limit=${runPageSize}&offset=${offset}`); if(!response.ok) throw new Error('Cannot load runs'); const page=await response.json(); runs=page.items||[]; runOffset=page.offset||0;
+  const total=page.total||0, success=runs.filter(x=>x.status==='succeeded').length, data=runs.reduce((n,x)=>n+(x.data_candidate_count||0),0), warnings=runs.reduce((n,x)=>n+(x.warnings_count||0),0), valid=runs.filter(x=>x.schema_valid).length;
   document.getElementById('cards').innerHTML=[['Runs',total],['Succeeded',success],['Schema valid',valid],['Data candidates',data],['Warnings',warnings]].map(x=>`<div class="card"><strong>${x[1]}</strong><span>${x[0]}</span></div>`).join('');
   document.getElementById('updated').textContent=`${total} captured run${total===1?'':'s'}`;
   const body=document.getElementById('runs'); body.innerHTML=runs.length?runs.map((r,i)=>`<tr onclick="showRun(${i})"><td><span class="status ${esc(r.status)}">${esc(r.status)}</span></td><td>${fmt(r.started_at)}</td><td>${fmt(r.language)}</td><td>${fmt(r.duration_seconds)}s</td><td>${fmt(r.data_candidate_count)}</td><td class="mono">${esc((r.command||[]).join(' '))}</td></tr>`).join(''):`<tr><td colspan="6" class="empty">No runs yet. Use <span class="mono">researchpack run -- …</span> first.</td></tr>`;
+  document.getElementById('run-pagination').innerHTML=page.total>runPageSize?`<button ${runOffset===0?'disabled':''} onclick="loadRuns(${Math.max(0,runOffset-runPageSize)})">Previous</button> <span class="muted">${runOffset+1}–${Math.min(runOffset+runs.length,page.total)} of ${page.total}</span> <button ${page.has_more?'':'disabled'} onclick="loadRuns(${runOffset+runPageSize})">Next</button>`:'';
   if(runs.length) showRun(0);
 }
-async function showRun(index){
+async function showRun(index, offset=0){
   const r=runs[index], panel=document.getElementById('detail'); panel.innerHTML='<h2>Run details</h2><div class="empty">Loading…</div>';
-  const response=await fetch('/api/runs/'+encodeURIComponent(r.run_id)); if(!response.ok){panel.innerHTML='<h2>Run details</h2><div class="error">Unable to load this run.</div>';return} const d=await response.json(), run=d.run||{};
+  const response=await fetch('/api/runs/'+encodeURIComponent(r.run_id)+`?limit=100&offset=${offset}`); if(!response.ok){panel.innerHTML='<h2>Run details</h2><div class="error">Unable to load this run.</div>';return} const d=await response.json(), run=d.run||{};
   const files=(d.data_usage||[]).slice(0,40).map(x=>`<li><span class="mono">${esc(x.path)}</span> <span class="pill">${esc(x.role_hint||'input')}</span></li>`).join('')||'<li class="muted">No file evidence</li>';
   const arts=(d.artifacts||[]).slice(0,30).map(x=>`<li><span class="mono">${esc(x.path)}</span> <span class="muted">${fmt(x.size)} bytes</span></li>`).join('')||'<li class="muted">No artifacts</li>';
   const warnings=(run.warnings||[]).map(x=>`<li class="error">${esc(x)}</li>`).join('')||'<li class="muted">No warnings</li>';
@@ -104,7 +129,8 @@ async function showRun(index){
   const schemaLabel=d.schema_valid?'valid':'invalid';
   const schemaClass=d.schema_valid?'succeeded':'failed';
   const terminationLabel=termination.requested?(termination.succeeded?'confirmed':'not confirmed'):'not requested';
-  panel.innerHTML=`<h2>${esc(run.run_id||r.run_id)}</h2><dl><dt>Status</dt><dd><span class="status ${esc(run.status)}">${esc(run.status)}</span></dd><dt>Schema</dt><dd><span class="status ${schemaClass}">${schemaLabel}</span>${d.schema_errors?.length?` <span class="muted">${esc(d.schema_errors.join('; '))}</span>`:''}</dd><dt>Command</dt><dd class="mono">${esc((run.command||[]).join(' '))}</dd><dt>Language</dt><dd>${fmt(run.language)} ${d.language_hooks?.enabled?'<span class="pill">hook enabled</span>':''}</dd><dt>Duration</dt><dd>${fmt(run.duration_seconds)} seconds</dd><dt>Evidence</dt><dd>${fmt(run.file_access_count)} accesses, ${fmt(run.data_candidate_count)} data candidates</dd><dt>Termination</dt><dd>${esc(terminationLabel)}${termination.method?` <span class="pill">${esc(termination.method)}</span>`:''}</dd><dt>Report</dt><dd><a href="${esc(d.report_url)}" target="_blank">Open HTML report</a></dd></dl><h3>Observed inputs</h3><ul class="list">${files}</ul><h3>Artifacts</h3><ul class="list">${arts}</ul><h3>Warnings</h3><ul class="list">${warnings}</ul>`;
+  const pagination=Object.values(d.pagination||{}), anyMore=pagination.some(x=>x.has_more), totalEvidence=d.pagination?.data_usage?.total||0; const pageInfo=(offset>0||anyMore)?`<div class="muted"><button ${offset===0?'disabled':''} onclick="showRun(${index},${Math.max(0,offset-100)})">Previous evidence</button> <span>page ${Math.floor(offset/100)+1}, ${totalEvidence} observed inputs</span> <button ${anyMore?'':'disabled'} onclick="showRun(${index},${offset+100})">Next evidence</button></div>`:'';
+  panel.innerHTML=`<h2>${esc(run.run_id||r.run_id)}</h2><dl><dt>Status</dt><dd><span class="status ${esc(run.status)}">${esc(run.status)}</span></dd><dt>Schema</dt><dd><span class="status ${schemaClass}">${schemaLabel}</span>${d.schema_errors?.length?` <span class="muted">${esc(d.schema_errors.join('; '))}</span>`:''}</dd><dt>Command</dt><dd class="mono">${esc((run.command||[]).join(' '))}</dd><dt>Language</dt><dd>${fmt(run.language)} ${d.language_hooks?.enabled?'<span class="pill">hook enabled</span>':''}</dd><dt>Duration</dt><dd>${fmt(run.duration_seconds)} seconds</dd><dt>Evidence</dt><dd>${fmt(run.file_access_count)} accesses, ${fmt(run.data_candidate_count)} data candidates</dd><dt>Termination</dt><dd>${esc(terminationLabel)}${termination.method?` <span class="pill">${esc(termination.method)}</span>`:''}</dd><dt>Report</dt><dd><a href="${esc(d.report_url)}" target="_blank">Open HTML report</a></dd></dl>${pageInfo}<h3>Observed inputs</h3><ul class="list">${files}</ul><h3>Artifacts</h3><ul class="list">${arts}</ul><h3>Warnings</h3><ul class="list">${warnings}</ul>`;
 }
 loadRuns().catch(error=>{document.getElementById('updated').innerHTML='<span class="error">'+esc(error.message)+'</span>'});
 </script></body></html>'''
@@ -115,16 +141,20 @@ class DashboardServer:
         self.project_root = project_root.resolve()
         self.store = store.resolve()
 
-    def runs(self) -> list[dict[str, Any]]:
-        return [_run_summary(path) for path in _run_directories(self.store)]
+    def runs(self, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]] | dict[str, Any]:
+        items = [_run_summary(path) for path in _run_directories(self.store)]
+        if limit is None:
+            return items
+        page, metadata = _page(items, limit, offset)
+        return {"items": page, **metadata}
 
-    def detail(self, run_id: str) -> dict[str, Any] | None:
+    def detail(self, run_id: str, limit: int | None = None, offset: int = 0) -> dict[str, Any] | None:
         if not RUN_ID_RE.fullmatch(run_id):
             return None
         path = self.store / "runs" / run_id
         if not path.is_dir() or not (path / "run.json").exists():
             return None
-        return _run_detail(path)
+        return _run_detail(path, limit, offset)
 
     def make_server(self, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
         dashboard = self
@@ -141,14 +171,20 @@ class DashboardServer:
             def do_GET(self) -> None:  # noqa: N802
                 parsed = urlparse(self.path)
                 route = unquote(parsed.path)
+                query = parse_qs(parsed.query)
                 if route == "/":
                     self._send(PAGE.encode("utf-8"), "text/html; charset=utf-8")
                     return
                 if route == "/api/runs":
-                    self._send(json.dumps(dashboard.runs(), ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+                    paged = "limit" in query or "offset" in query
+                    limit = _bounded_page(query.get("limit", [None])[0]) if paged else None
+                    payload = dashboard.runs(limit, _offset(query.get("offset", [None])[0]))
+                    self._send(json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
                     return
                 if route.startswith("/api/runs/"):
-                    detail = dashboard.detail(route.rsplit("/", 1)[-1])
+                    paged = "limit" in query or "offset" in query
+                    limit = _bounded_page(query.get("limit", [None])[0]) if paged else None
+                    detail = dashboard.detail(route.rsplit("/", 1)[-1], limit, _offset(query.get("offset", [None])[0]))
                     if detail is None:
                         self._send(b'{"error":"run not found"}', "application/json", 404)
                     else:

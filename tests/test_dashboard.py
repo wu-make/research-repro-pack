@@ -36,12 +36,17 @@ class DashboardAndLanguageTests(unittest.TestCase):
                 page = urlopen(base + "/", timeout=3).read().decode("utf-8")
                 runs = json.loads(urlopen(base + "/api/runs", timeout=3).read().decode("utf-8"))
                 detail = json.loads(urlopen(base + "/api/runs/run-1", timeout=3).read().decode("utf-8"))
+                paged = json.loads(urlopen(base + "/api/runs?limit=1&offset=0", timeout=3).read().decode("utf-8"))
+                detail_page = json.loads(urlopen(base + "/api/runs/run-1?limit=1&offset=0", timeout=3).read().decode("utf-8"))
             finally:
                 server.shutdown()
                 server.server_close()
             self.assertIn("Research Repro Pack Dashboard", page)
             self.assertEqual(runs[0]["run_id"], "run-1")
             self.assertEqual(detail["data_usage"][0]["role_hint"], "training_candidate")
+            self.assertEqual(paged["total"], 1)
+            self.assertEqual(len(paged["items"]), 1)
+            self.assertEqual(detail_page["pagination"]["data_usage"]["total"], 1)
 
     def test_language_hooks_are_generated_for_r_and_matlab(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -50,10 +55,12 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual(r["language"], "r")
             self.assertTrue((run_dir / "researchpack_profile.R").exists())
             self.assertIn("read.csv", (run_dir / "researchpack_profile.R").read_text(encoding="utf-8"))
+            self.assertIn('"reads":%s', (run_dir / "researchpack_profile.R").read_text(encoding="utf-8"))
             matlab = prepare_language_hooks(run_dir, ["matlab", "-batch", "run('analysis.m')"])
             self.assertEqual(matlab["language"], "matlab")
             self.assertTrue((run_dir / "startup.m").exists())
             self.assertTrue((run_dir / "fopen.m").exists())
+            self.assertIn('"reads":%s', (run_dir / "researchpack_log_file.m").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

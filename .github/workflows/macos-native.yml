@@ -10,7 +10,7 @@ jobs:
   macos-native:
     name: native macOS Python ${{ matrix.python-version }}
     # The ARM macos-14 pool cancelled every job before allocation during the
-    # v0.4.29 audit. Use the public Intel runner and serialize the matrix.
+    # v0.4.29 audit. Use the public Intel runner and one smoke job.
     runs-on: macos-15-intel
     timeout-minutes: 25
     strategy:

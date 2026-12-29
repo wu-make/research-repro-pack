@@ -8,11 +8,31 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from researchpack.diagnostics import _fetch_text, diagnose_pypi, normalize_index_url
+from researchpack.diagnostics import _fetch_text, diagnose_pypi, normalize_index_url, pip_install_with_fallback
 from researchpack.security import _marker_applies, audit_dependencies
 
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_pip_install_falls_back_to_public_index_after_mirror_failure(self):
+        calls = []
+
+        class Result:
+            def __init__(self, returncode):
+                self.returncode = returncode
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return Result(1 if len(calls) == 1 else 0)
+
+        result = pip_install_with_fallback(
+            ["example-package"],
+            index_url="https://mirror.example/simple/",
+            runner=runner,
+        )
+        self.assertTrue(result["fallback_attempted"])
+        self.assertEqual(result["returncode"], 0)
+        self.assertIn("https://mirror.example/simple/", calls[0])
+        self.assertIn("https://pypi.org/simple/", calls[1])
     def test_empty_environment_does_not_fall_back_to_process_environment(self):
         from researchpack.diagnostics import _pip_config_index
 
