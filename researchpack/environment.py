@@ -26,6 +26,9 @@ _VERSION_SAFE_EXECUTABLES = {
 DEPENDENCY_SAMPLE_BYTES = 200_000
 DEPENDENCY_SCAN_MAX_BYTES = 64 * 1024 * 1024
 DEPENDENCY_SCAN_MAX_FILES = 10_000
+# Binary manifests are hashed as bounded evidence. This keeps a huge or
+# malformed lockfile from turning dependency collection into a long full read.
+DEPENDENCY_HASH_MAX_BYTES = 64 * 1024 * 1024
 
 
 def resolve_command_executable(command: list[str], env: dict[str, str]) -> str | None:
@@ -181,14 +184,14 @@ def collect_dependency_files(
                     "content_truncated": size > len(raw),
                 }
                 if path.name.lower() in BINARY_MANIFEST_NAMES or b"\x00" in raw[:64 * 1024]:
-                    digest, hash_mode, _ = sha256_file(path)
-                    record.update({"binary": True, "sha256": digest, "hash_mode": hash_mode})
+                    digest, hash_mode, _ = sha256_file(path, max_bytes=DEPENDENCY_HASH_MAX_BYTES)
+                    record.update({"binary": True, "sha256": digest, "hash_mode": hash_mode, "hash_max_bytes": DEPENDENCY_HASH_MAX_BYTES})
                 else:
                     try:
                         text = raw[:200_000].decode("utf-8")
                     except UnicodeDecodeError:
-                        digest, hash_mode, _ = sha256_file(path)
-                        record.update({"binary": True, "sha256": digest, "hash_mode": hash_mode})
+                        digest, hash_mode, _ = sha256_file(path, max_bytes=DEPENDENCY_HASH_MAX_BYTES)
+                        record.update({"binary": True, "sha256": digest, "hash_mode": hash_mode, "hash_max_bytes": DEPENDENCY_HASH_MAX_BYTES})
                     else:
                         record["content"] = redact_text(text, redact_values, redact_patterns)
                 found.append(record)

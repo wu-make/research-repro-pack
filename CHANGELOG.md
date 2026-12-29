@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.27
+
+- Bound dependency-scan hashes for binary and undecodable manifests to 64 MB,
+  preventing oversized lockfiles from triggering an unbounded full read.
+- Record the hash bound in binary dependency evidence and add a regression test.
+
 ## v0.4.26
 
 - Make the optional native macOS workflow install the built project through

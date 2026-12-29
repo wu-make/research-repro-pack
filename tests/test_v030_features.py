@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from researchpack.config import load_project_config
-from researchpack.environment import _package_managers, collect_dependency_files, resolve_command_executable
+from researchpack.environment import DEPENDENCY_HASH_MAX_BYTES, _package_managers, collect_dependency_files, resolve_command_executable
 from researchpack.exporter import _copy_project_files
 from researchpack.models import RunConfig
 from researchpack.recorder import RunRecorder
@@ -84,6 +84,15 @@ class V030FeatureTests(unittest.TestCase):
             files = {item["path"]: item for item in collect_dependency_files(project)}
             self.assertTrue(files["bun.lockb"]["binary"])
             self.assertNotIn("raw-secret", json.dumps(files["bun.lockb"]))
+
+    def test_binary_dependency_hash_uses_bounded_read_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / "bun.lockb").write_bytes(b"BUN\x00raw-secret")
+            with patch("researchpack.environment.sha256_file", return_value=("digest", "full", 14)) as hasher:
+                files = collect_dependency_files(project)
+            hasher.assert_called_once_with(project / "bun.lockb", max_bytes=DEPENDENCY_HASH_MAX_BYTES)
+            self.assertEqual(files[0]["hash_max_bytes"], DEPENDENCY_HASH_MAX_BYTES)
 
     def test_dependency_scan_bounds_aggregate_sample_memory(self):
         with tempfile.TemporaryDirectory() as directory:

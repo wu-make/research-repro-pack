@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.26 source archive is also installable directly from GitHub when PyPI is
+The v0.4.27 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.26.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.27.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -202,8 +202,9 @@ Command-line options override the corresponding project defaults. A one-off
 timeout can be supplied with `--timeout 3600`.
 
 Dependency manifests are sampled at most 200 KB per file, 64 MB in aggregate,
-and 10,000 files by default. If a project exceeds either configured limit, the
-evidence contains an explicit skipped-scan record. Adjust
+and 10,000 files by default. Binary or undecodable manifests use a bounded
+64 MB hash read. If a project exceeds a configured scan limit, the evidence
+contains an explicit skipped-scan record. Adjust
 `dependency_scan_max_mb` or `dependency_scan_max_files` when a larger audit is
 required.
 
@@ -323,7 +324,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.26`. It hardens cross-platform path handling,
+The latest PyPI release is `v0.4.27`. It hardens cross-platform path handling,
 adds native Windows reproduction scripts, captures safe non-Python toolchain
 versions, preserves common multi-language manifests, enables direct POSIX
 reproduction scripts, and sanitizes XML project secrets. It also preserves
