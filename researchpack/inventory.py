@@ -121,7 +121,9 @@ def source_inventory(
             "scanned_files": len(result),
             "max_files": max_files,
         })
-    return sorted(result, key=lambda item: item["path"].lower())
+    # Avoid retaining two complete lists while ordering very large inventories.
+    result.sort(key=lambda item: item["path"].lower())
+    return result
 
 
 def _role_hint(path: Path, reads: bool, writes: bool) -> str:

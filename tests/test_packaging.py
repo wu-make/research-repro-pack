@@ -32,6 +32,8 @@ class PackagingMetadataTests(unittest.TestCase):
     def test_native_macos_workflow_uses_real_install(self):
         project = Path(__file__).resolve().parents[1]
         workflow = (project / ".github" / "workflows" / "macos-native.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: macos-15-intel", workflow)
+        self.assertIn("max-parallel: 1", workflow)
         self.assertIn("python -m pip install --disable-pip-version-check .", workflow)
         self.assertIn("python -m researchpack --version", workflow)
         self.assertNotIn("pip install --editable", workflow)

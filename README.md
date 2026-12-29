@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.29 source archive is also installable directly from GitHub when PyPI is
+The v0.4.30 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.29.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.30.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -168,9 +168,10 @@ MATLAB hooks escape values before writing JSONL evidence and close temporary
 files reliably.
 
 The repository also includes a manually triggered `macos-native` workflow on
-`macos-14`. It runs the same Python 3.10–3.14 tests on a real macOS runner when
-GitHub provisions capacity, and remains independent from the required release
-gate.
+`macos-15-intel`. It runs the same Python 3.10–3.14 tests one at a time on a
+real Intel macOS runner, which avoids the ARM runner allocation cancellations
+seen in the v0.4.29 audit. The workflow remains independent from the required
+release gate.
 
 ## Project configuration
 
@@ -324,7 +325,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.29`. It hardens cross-platform path handling,
+The latest PyPI release is `v0.4.30`. It hardens cross-platform path handling,
 adds native Windows reproduction scripts, captures safe non-Python toolchain
 versions, preserves common multi-language manifests, enables direct POSIX
 reproduction scripts, and sanitizes XML project secrets. It also preserves

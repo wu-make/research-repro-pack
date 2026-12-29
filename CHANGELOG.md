@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.30
+
+- Move the optional native macOS workflow to the Intel `macos-15-intel`
+  runner and serialize its Python matrix to avoid ARM runner allocation
+  cancellations.
+- Sort large source inventories in place to reduce peak memory during the
+  final deterministic ordering step.
+- Add regression assertions for the native runner selection and concurrency.
+
 ## v0.4.29
 
 - Retry transient PyPI metadata failures such as 429, 5xx and URL errors during
