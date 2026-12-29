@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.22
+
+- Bound aggregate dependency-manifest sample memory to 64 MB by default and
+  record an explicit audit entry when the size or file-count limit is reached.
+- Add `dependency_scan_max_mb` to `researchpack.toml` and run configuration
+  evidence so large repositories can raise or lower the limit deliberately.
+- Keep dependency scanning deterministic by sorting directories and filenames.
+
 ## v0.4.21
 
 - Redact Windows UNC, extended UNC, and drive-root paths even when they end in

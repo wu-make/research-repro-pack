@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.21 source archive is also installable directly from GitHub when PyPI is
+The v0.4.22 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.21.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.22.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -176,7 +176,8 @@ python -m researchpack init --project ./my-project
 ```
 
 The generated `researchpack.toml` can set the recording store, hash limit,
-native tracing, timeout and project-specific secret names:
+dependency-manifest sample memory, native tracing, timeout and project-specific
+secret names:
 
 ```toml
 [run]
@@ -185,12 +186,18 @@ include_source = true
 include_data = false
 native_trace = false
 max_hash_mb = 1024
+dependency_scan_max_mb = 64
 timeout_seconds = 3600
 redact_names = ["wandb", "internal_key"]
 ```
 
 Command-line options override the corresponding project defaults. A one-off
 timeout can be supplied with `--timeout 3600`.
+
+Dependency manifests are sampled at most 200 KB per file and 64 MB in
+aggregate by default. If a project exceeds the configured limit, the evidence
+contains an explicit skipped-scan record. Increase `dependency_scan_max_mb`
+when a larger audit is required.
 
 The recorder redacts values following common secret-like flags such as
 `--token`, `--password`, and `--api-key`. Environment variables with secret-like
@@ -304,7 +311,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.21`. It hardens cross-platform path handling,
+The latest PyPI release is `v0.4.22`. It hardens cross-platform path handling,
 adds native Windows reproduction scripts, captures safe non-Python toolchain
 versions, preserves common multi-language manifests, enables direct POSIX
 reproduction scripts, and sanitizes XML project secrets. It also preserves

@@ -17,6 +17,7 @@ class RunConfig:
     native_trace: bool = False
     timeout_seconds: float | None = None
     redact_patterns: tuple[str, ...] = ()
+    dependency_scan_max_bytes: int = 64 * 1024 * 1024
 
 
 def json_safe(value: Any) -> Any:

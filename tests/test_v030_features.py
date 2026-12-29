@@ -85,6 +85,19 @@ class V030FeatureTests(unittest.TestCase):
             self.assertTrue(files["bun.lockb"]["binary"])
             self.assertNotIn("raw-secret", json.dumps(files["bun.lockb"]))
 
+    def test_dependency_scan_bounds_aggregate_sample_memory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / "Cargo.lock").write_text("x" * 256, encoding="utf-8")
+            (project / "requirements.txt").write_text("y" * 256, encoding="utf-8")
+            records = collect_dependency_files(project, max_total_bytes=128)
+            cargo = next(item for item in records if item["path"] == "Cargo.lock")
+            summary = next(item for item in records if item.get("skipped"))
+            self.assertEqual(cargo["sampled_bytes"], 128)
+            self.assertTrue(cargo["content_truncated"])
+            self.assertEqual(summary["reason"], "dependency_scan_size_cap")
+            self.assertEqual(summary["sampled_bytes"], 128)
+
     def test_runtime_executable_resolution_uses_command_and_path(self):
         self.assertEqual(resolve_command_executable([sys.executable], dict()), sys.executable)
         self.assertEqual(
@@ -107,12 +120,13 @@ class V030FeatureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
             (project / "researchpack.toml").write_text(
-                "[run]\nstore = 'records'\nmax_hash_mb = 8\ntimeout_seconds = 12\nredact_names = ['wandb']\n",
+                "[run]\nstore = 'records'\nmax_hash_mb = 8\ndependency_scan_max_mb = 2\ntimeout_seconds = 12\nredact_names = ['wandb']\n",
                 encoding="utf-8",
             )
             config = load_project_config(project)
             self.assertEqual(config["store"], "records")
             self.assertEqual(config["max_hash_mb"], 8)
+            self.assertEqual(config["dependency_scan_max_mb"], 2)
             self.assertEqual(config["timeout_seconds"], 12)
             self.assertEqual(config["redact_names"], ["wandb"])
 

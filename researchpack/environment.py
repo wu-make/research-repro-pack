@@ -23,6 +23,9 @@ _VERSION_SAFE_EXECUTABLES = {
     "ruby", "julia", "gcc", "g++", "clang", "clang++", "cmake", "make", "ninja", "dotnet",
     "bash", "sh", "zsh", "fish", "powershell", "pwsh", "cmd",
 }
+DEPENDENCY_SAMPLE_BYTES = 200_000
+DEPENDENCY_SCAN_MAX_BYTES = 64 * 1024 * 1024
+DEPENDENCY_SCAN_MAX_FILES = 10_000
 
 
 def resolve_command_executable(command: list[str], env: dict[str, str]) -> str | None:
@@ -112,7 +115,24 @@ def collect_environment(project_root: Path, command: list[str], env: dict[str, s
     }
 
 
-def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), redact_values: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+def collect_dependency_files(
+    root: Path,
+    redact_patterns: tuple[str, ...] = (),
+    redact_values: tuple[str, ...] = (),
+    max_total_bytes: int | None = DEPENDENCY_SCAN_MAX_BYTES,
+    max_files: int | None = DEPENDENCY_SCAN_MAX_FILES,
+) -> list[dict[str, Any]]:
+    """Collect dependency evidence with bounded aggregate sample memory.
+
+    Text manifests are sampled at most ``DEPENDENCY_SAMPLE_BYTES`` each and the
+    aggregate sample is capped by ``max_total_bytes``. Once either limit is
+    reached, a single audit record explains why the remaining candidates were
+    skipped. ``None`` disables the corresponding limit for explicit callers.
+    """
+    if max_total_bytes is not None and max_total_bytes < 0:
+        raise ValueError("max_total_bytes must be non-negative or None")
+    if max_files is not None and max_files < 0:
+        raise ValueError("max_files must be non-negative or None")
     names = {
         "requirements.txt", "requirements-dev.txt", "environment.yml", "environment.yaml", "researchpack.toml",
         "pyproject.toml", "poetry.lock", "Pipfile", "Pipfile.lock", "package.json",
@@ -123,6 +143,9 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
     }
     normalized_names = {name.lower() for name in names}
     found: list[dict[str, Any]] = []
+    sampled_bytes = 0
+    scanned_files = 0
+    limit_reason: str | None = None
     ignored = set(IGNORE_DIRS) | {".venv", "venv", "env", "node_modules", ".researchpack", "__pycache__"}
     for directory, dirs, filenames in os.walk(root, followlinks=False):
         current = Path(directory)
@@ -131,15 +154,32 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
             for name in dirs
             if name not in ignored and not is_link_or_reparse_point(current / name)
         ]
-        for filename in filenames:
+        dirs.sort(key=str.casefold)
+        for filename in sorted(filenames, key=str.casefold):
             path = current / filename
             if is_link_or_reparse_point(path) or (path.name.lower() not in normalized_names and path.name.lower() not in PROJECT_MANIFEST_NAMES and path.suffix.lower() not in PROJECT_MANIFEST_SUFFIXES):
                 continue
             try:
                 size = path.stat().st_size
+                if max_files is not None and scanned_files >= max_files:
+                    limit_reason = "dependency_scan_file_cap"
+                    break
+                if max_total_bytes is not None and sampled_bytes >= max_total_bytes:
+                    limit_reason = "dependency_scan_size_cap"
+                    break
+                sample_bytes = DEPENDENCY_SAMPLE_BYTES
+                if max_total_bytes is not None:
+                    sample_bytes = min(sample_bytes, max_total_bytes - sampled_bytes)
                 with path.open("rb") as stream:
-                    raw = stream.read(200_000)
-                record = {"path": path.relative_to(root).as_posix(), "size": size}
+                    raw = stream.read(sample_bytes)
+                sampled_bytes += len(raw)
+                scanned_files += 1
+                record = {
+                    "path": path.relative_to(root).as_posix(),
+                    "size": size,
+                    "sampled_bytes": len(raw),
+                    "content_truncated": size > len(raw),
+                }
                 if path.name.lower() in BINARY_MANIFEST_NAMES or b"\x00" in raw[:64 * 1024]:
                     digest, hash_mode, _ = sha256_file(path)
                     record.update({"binary": True, "sha256": digest, "hash_mode": hash_mode})
@@ -154,4 +194,16 @@ def collect_dependency_files(root: Path, redact_patterns: tuple[str, ...] = (), 
                 found.append(record)
             except OSError:
                 continue
+        if limit_reason:
+            break
+    if limit_reason:
+        found.append({
+            "path": "<dependency-scan>",
+            "skipped": True,
+            "reason": limit_reason,
+            "sampled_bytes": sampled_bytes,
+            "scanned_files": scanned_files,
+            "max_total_bytes": max_total_bytes,
+            "max_files": max_files,
+        })
     return found
