@@ -91,6 +91,20 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertFalse(report["mirror_stale"])
         self.assertTrue(report["using_public_index"])
 
+    def test_pypi_diagnostic_reports_unreachable_mirror_with_public_fallback(self):
+        def fetch_json(url):
+            return {"releases": {"0.4.8": [], "0.4.7": []}}
+
+        def fetch_text(url):
+            if "pypi.org" in url:
+                return '<a href="research-repro-pack-0.4.8.tar.gz">research-repro-pack-0.4.8.tar.gz</a>'
+            raise OSError("mirror timeout")
+
+        report = diagnose_pypi(index_url="https://mirror.example/simple", fetch_json=fetch_json, fetch_text=fetch_text)
+        self.assertEqual(report["status"], "mirror-unreachable")
+        self.assertEqual(report["selected_index_error"], "OSError")
+        self.assertEqual(report["recommended_install"], "python -m pip install --index-url https://pypi.org/simple/ research-repro-pack")
+
 
 class SecurityAuditTests(unittest.TestCase):
     def _project(self, dependencies: list[str]) -> Path:

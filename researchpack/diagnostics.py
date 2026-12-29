@@ -131,20 +131,24 @@ def diagnose_pypi(
     project_path = urllib.parse.quote(project_name.lower().replace("_", "-")) + "/"
     public_html = fetch_text(urllib.parse.urljoin(public, project_path))
     public_simple_versions = _simple_versions(public_html, project_name.lower().replace("_", "-"))
+    selected_error: str | None = None
     if selected == public:
         selected_versions = public_simple_versions
     else:
-        selected_versions = _simple_versions(
-            fetch_text(urllib.parse.urljoin(selected, project_path)),
-            project_name.lower().replace("_", "-"),
-        )
+        try:
+            selected_html = fetch_text(urllib.parse.urljoin(selected, project_path))
+        except Exception as exc:
+            selected_versions = []
+            selected_error = type(exc).__name__
+        else:
+            selected_versions = _simple_versions(selected_html, project_name.lower().replace("_", "-"))
     public_versions = sorted(set(public_json_versions) | set(public_simple_versions), key=_version_key, reverse=True)
     latest_public = public_versions[0] if public_versions else None
     latest_selected = selected_versions[0] if selected_versions else None
     public_json_latest = public_json_versions[0] if public_json_versions else None
     public_index_propagating = bool(public_json_latest and public_json_latest not in public_simple_versions)
-    stale = bool(latest_public and selected != public and latest_public not in selected_versions)
-    status = "stale" if stale else "public-index-propagating" if public_index_propagating else "ok"
+    stale = bool(latest_public and selected != public and selected_error is None and latest_public not in selected_versions)
+    status = "mirror-unreachable" if selected_error else "stale" if stale else "public-index-propagating" if public_index_propagating else "ok"
     report = {
         "schema_version": "1",
         "project": project_name,
@@ -159,11 +163,14 @@ def diagnose_pypi(
         "public_simple_versions": public_simple_versions,
         "public_index_propagating": public_index_propagating,
         "mirror_stale": stale,
+        "selected_index_error": selected_error,
         "status": status,
         "recommended_install": f"python -m pip install --index-url {public} {project_name}",
     }
     if stale:
         report["message"] = "The selected index does not contain the latest public release yet."
+    elif selected_error:
+        report["message"] = "The selected package index could not be reached. Use public PyPI for installation."
     elif public_index_propagating:
         report["message"] = "Public PyPI JSON and simple-index responses are temporarily out of sync."
     return report
@@ -178,4 +185,9 @@ def format_diagnostic(report: Mapping[str, Any]) -> str:
         )
     if report.get("status") == "public-index-propagating":
         return f"Public PyPI is still propagating {report['project']} {report.get('public_json_latest') or 'a new release'}"
+    if report.get("status") == "mirror-unreachable":
+        return (
+            f"PyPI mirror is unreachable for {report['project']}.\n"
+            f"Use: {report['recommended_install']}"
+        )
     return f"PyPI index is current for {report['project']}: {report.get('public_latest') or 'unknown'}"

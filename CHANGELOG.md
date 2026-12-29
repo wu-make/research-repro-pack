@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.28
+
+- Report unreachable package mirrors as structured diagnostics with a safe
+  public PyPI installation recommendation instead of raising an opaque error.
+- Make `diagnose-pypi --strict` fail consistently for stale or unreachable
+  mirrors and add regression coverage for the fallback path.
+
 ## v0.4.27
 
 - Bound dependency-scan hashes for binary and undecodable manifests to 64 MB,
