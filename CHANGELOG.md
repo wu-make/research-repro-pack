@@ -7,6 +7,7 @@
 - Add `dependency_scan_max_mb` to `researchpack.toml` and run configuration
   evidence so large repositories can raise or lower the limit deliberately.
 - Keep dependency scanning deterministic by sorting directories and filenames.
+- Add a manually triggered native macOS workflow using the `macos-14` runner.
 
 ## v0.4.21
 

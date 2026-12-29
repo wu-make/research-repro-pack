@@ -167,6 +167,11 @@ currently unavailable for this repository. The R and
 MATLAB hooks escape values before writing JSONL evidence and close temporary
 files reliably.
 
+The repository also includes a manually triggered `macos-native` workflow on
+`macos-14`. It runs the same Python 3.10–3.14 tests on a real macOS runner when
+GitHub provisions capacity, and remains independent from the required release
+gate.
+
 ## Project configuration
 
 Create a local configuration file once and let the wrapper reuse safe defaults:
