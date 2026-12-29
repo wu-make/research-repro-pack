@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.29
+
+- Retry transient PyPI metadata failures such as 429, 5xx and URL errors during
+  release verification while keeping permanent client errors visible.
+- Add workflow regression assertions for the retry policy.
+
 ## v0.4.28
 
 - Report unreachable package mirrors as structured diagnostics with a safe

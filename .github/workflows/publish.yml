@@ -127,7 +127,12 @@ jobs:
                       metadata = json.load(response)
                   break
               except urllib.error.HTTPError as error:
-                  if error.code != 404 or attempt == 17:
+                  retryable = error.code == 404 or error.code == 429 or 500 <= error.code < 600
+                  if not retryable or attempt == 17:
+                      raise
+                  time.sleep(10)
+              except (urllib.error.URLError, TimeoutError):
+                  if attempt == 17:
                       raise
                   time.sleep(10)
           else:

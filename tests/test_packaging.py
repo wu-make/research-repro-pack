@@ -25,6 +25,9 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertGreater(starts, 0)
         self.assertEqual(starts, ends)
         self.assertIn("- name: Install the published package from public PyPI", workflow)
+        self.assertIn("error.code == 429", workflow)
+        self.assertIn("500 <= error.code < 600", workflow)
+        self.assertIn("urllib.error.URLError", workflow)
 
     def test_native_macos_workflow_uses_real_install(self):
         project = Path(__file__).resolve().parents[1]
