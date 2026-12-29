@@ -139,6 +139,7 @@ class RunRecorder:
             "timeout_seconds": self.config.timeout_seconds,
             "redact_patterns": list(self.redact_patterns),
             "dependency_scan_max_bytes": self.config.dependency_scan_max_bytes,
+            "source_inventory_max_files": self.config.source_inventory_max_files,
             "language_hooks": self.language_hooks,
         })
         environment = collect_environment(self.project_root, safe_command, env, self.redact_patterns, known_secret_values)
@@ -155,10 +156,14 @@ class RunRecorder:
             "native_trace_available": bool(os.name != "nt" and shutil.which("strace")),
             "timeout_seconds": self.config.timeout_seconds,
             "dependency_scan_max_bytes": self.config.dependency_scan_max_bytes,
+            "source_inventory_max_files": self.config.source_inventory_max_files,
         }
         write_json(self.run_dir / "environment.json", environment)
         if self.config.include_source:
-            write_json(self.run_dir / "source_inventory.json", source_inventory(self.project_root, self.config.max_hash_bytes))
+            write_json(
+                self.run_dir / "source_inventory.json",
+                source_inventory(self.project_root, self.config.max_hash_bytes, self.config.source_inventory_max_files),
+            )
         append_jsonl(self.run_dir / "runtime_events.jsonl", {"event": "recorder_start", "time": self.started_at, "command": safe_command})
         stdout_path = self.run_dir / "stdout.log"
         stderr_path = self.run_dir / "stderr.log"

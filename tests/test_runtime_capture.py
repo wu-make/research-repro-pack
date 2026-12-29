@@ -181,6 +181,16 @@ class RuntimeCaptureTests(unittest.TestCase):
             for name in ("CMakeLists.txt", "Cargo.lock", "go.sum", "pom.xml", "build.gradle", "renv.lock", "analysis.Rmd"):
                 self.assertTrue((output / "source" / name).exists(), name)
 
+    def test_source_inventory_bounds_record_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "a.py").write_text("print('a')\n", encoding="utf-8")
+            (root / "b.py").write_text("print('b')\n", encoding="utf-8")
+            records = source_inventory(root, max_files=1)
+            summary = next(item for item in records if item.get("skipped"))
+            self.assertEqual(summary["reason"], "source_inventory_file_cap")
+            self.assertEqual(summary["max_files"], 1)
+
     def test_export_manifest_records_skipped_large_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"

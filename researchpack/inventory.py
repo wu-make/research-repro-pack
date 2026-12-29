@@ -42,6 +42,7 @@ PROJECT_MANIFEST_SUFFIXES = {
     ".vcxproj", ".pbxproj", ".props", ".targets", ".prj", ".xcodeproj",
 }
 BINARY_MANIFEST_NAMES = {"bun.lockb"}
+SOURCE_INVENTORY_MAX_FILES = 200_000
 
 
 def _walk_files(root: Path) -> Iterable[Path]:
@@ -87,8 +88,15 @@ def snapshot_files(root: Path, max_hash_bytes: int = 1_073_741_824) -> dict[str,
     return result
 
 
-def source_inventory(root: Path, max_hash_bytes: int = 1_073_741_824) -> list[dict[str, Any]]:
+def source_inventory(
+    root: Path,
+    max_hash_bytes: int = 1_073_741_824,
+    max_files: int | None = SOURCE_INVENTORY_MAX_FILES,
+) -> list[dict[str, Any]]:
+    if max_files is not None and max_files < 0:
+        raise ValueError("max_files must be non-negative or None")
     result = []
+    limit_reached = False
     for path in _walk_files(root):
         name = path.name.lower()
         if (
@@ -98,7 +106,18 @@ def source_inventory(root: Path, max_hash_bytes: int = 1_073_741_824) -> list[di
             and name not in {"dockerfile", "makefile", "justfile"}
         ):
             continue
+        if max_files is not None and len(result) >= max_files:
+            limit_reached = True
+            break
         result.append(_file_record(path, root, max_hash_bytes))
+    if limit_reached:
+        result.append({
+            "path": "<source-inventory>",
+            "skipped": True,
+            "reason": "source_inventory_file_cap",
+            "scanned_files": len(result),
+            "max_files": max_files,
+        })
     return sorted(result, key=lambda item: item["path"].lower())
 
 

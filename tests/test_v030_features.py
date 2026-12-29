@@ -120,13 +120,14 @@ class V030FeatureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
             (project / "researchpack.toml").write_text(
-                "[run]\nstore = 'records'\nmax_hash_mb = 8\ndependency_scan_max_mb = 2\ntimeout_seconds = 12\nredact_names = ['wandb']\n",
+                "[run]\nstore = 'records'\nmax_hash_mb = 8\ndependency_scan_max_mb = 2\nsource_inventory_max_files = 3\ntimeout_seconds = 12\nredact_names = ['wandb']\n",
                 encoding="utf-8",
             )
             config = load_project_config(project)
             self.assertEqual(config["store"], "records")
             self.assertEqual(config["max_hash_mb"], 8)
             self.assertEqual(config["dependency_scan_max_mb"], 2)
+            self.assertEqual(config["source_inventory_max_files"], 3)
             self.assertEqual(config["timeout_seconds"], 12)
             self.assertEqual(config["redact_names"], ["wandb"])
 

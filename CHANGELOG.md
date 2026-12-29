@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.23
+
+- Bound source inventory records to 200,000 files by default so very large
+  repositories cannot grow the in-memory inventory without limit.
+- Add `source_inventory_max_files` to project configuration, CLI options and
+  run evidence with an explicit cap record.
+
 ## v0.4.22
 
 - Bound aggregate dependency-manifest sample memory to 64 MB by default and
