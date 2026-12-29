@@ -18,6 +18,15 @@ from typing import Any, Callable, Mapping
 PUBLIC_PYPI_INDEX = "https://pypi.org/simple/"
 PUBLIC_PYPI_JSON = "https://pypi.org/pypi/{project}/json"
 _VERSION_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+){1,3})(?:[-_.]([0-9A-Za-z.-]+))?")
+_REQUIREMENT_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)\s*(?:\[|[<>=!~;,@\s]|$)")
+
+
+def _requirement_project_name(value: str) -> str | None:
+    text = str(value).strip()
+    if not text or text.startswith(("-", ".", "/", "\\")) or "://" in text:
+        return None
+    match = _REQUIREMENT_NAME_RE.match(text)
+    return match.group(1) if match else None
 
 
 def pip_install_with_fallback(
@@ -27,26 +36,53 @@ def pip_install_with_fallback(
     env: Mapping[str, str] | None = None,
     allow_fallback: bool = True,
     runner: Callable[..., Any] = subprocess.run,
+    diagnose: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Install requirements and retry public PyPI when a configured index fails."""
+    """Install requirements and avoid stale mirrors before retrying public PyPI."""
     if not requirements:
         raise ValueError("at least one package requirement is required")
     selected = effective_index_url(index_url, env)
     public = normalize_index_url(public_index_url)
+    preflight: list[dict[str, Any]] = []
+    force_public = False
+    if allow_fallback and selected != public:
+        diagnose_function = diagnose or diagnose_pypi
+        for requirement in requirements:
+            project_name = _requirement_project_name(requirement)
+            if not project_name:
+                continue
+            try:
+                report = diagnose_function(project_name, selected, public, env=env)
+            except Exception as exc:
+                preflight.append({"project": project_name, "status": "preflight-error", "error": type(exc).__name__})
+                continue
+            preflight.append({"project": project_name, "status": report.get("status"), "selected_latest": report.get("selected_latest"), "public_latest": report.get("public_latest")})
+            if report.get("status") in {"stale", "mirror-unreachable"}:
+                force_public = True
     command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--index-url", selected, *requirements]
-    first = runner(command, env=dict(env) if env is not None else None, check=False)
-    first_raw_code = getattr(first, "returncode", 1)
-    first_code = 0 if first_raw_code == 0 else int(first_raw_code or 1)
     result: dict[str, Any] = {
         "selected_index": selected,
         "public_index": public,
         "fallback_attempted": False,
-        "selected_returncode": first_code,
-        "returncode": first_code,
+        "preflight": preflight,
+        "preflight_forced_public": force_public,
+        "selected_returncode": None,
+        "returncode": 1,
         "command": command,
     }
-    if first_code == 0 or not allow_fallback or selected == public:
-        return result
+    if force_public:
+        result["fallback_attempted"] = True
+        result["fallback_reason"] = "stale-or-unreachable-index"
+    else:
+        first = runner(command, env=dict(env) if env is not None else None, check=False)
+        first_raw_code = getattr(first, "returncode", 1)
+        first_code = 0 if first_raw_code == 0 else int(first_raw_code or 1)
+        result["selected_returncode"] = first_code
+        result["returncode"] = first_code
+        if first_code == 0 or not allow_fallback or selected == public:
+            return result
+        result["fallback_attempted"] = True
+        result["fallback_reason"] = "install-failed"
     fallback_command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--index-url", public, *requirements]
     fallback = runner(fallback_command, env=dict(env) if env is not None else None, check=False)
     fallback_raw_code = getattr(fallback, "returncode", 1)

@@ -62,6 +62,24 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertTrue((run_dir / "fopen.m").exists())
             self.assertIn('"reads":%s', (run_dir / "researchpack_log_file.m").read_text(encoding="utf-8"))
 
+    def test_dashboard_streams_large_evidence_arrays(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-large"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-large", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            entries = [{"path": f"data/{index:05d}.csv", "role_hint": "input"} for index in range(5000)]
+            (run_dir / "data_usage.json").write_text(json.dumps(entries), encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            detail = DashboardServer(root, store).detail("run-large", limit=3, offset=4990)
+            self.assertIsNotNone(detail)
+            self.assertEqual([item["path"] for item in detail["data_usage"]], [f"data/{index:05d}.csv" for index in range(4990, 4993)])
+            self.assertEqual(detail["pagination"]["data_usage"]["total"], 5000)
+            self.assertTrue(detail["pagination"]["data_usage"]["has_more"])
+
 
 if __name__ == "__main__":
     unittest.main()

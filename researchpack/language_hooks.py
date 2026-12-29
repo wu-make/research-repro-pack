@@ -123,7 +123,6 @@ if ~isempty(run_dir)
         builtin('fclose', fid);
     end
 end
-clear run_dir target fid
 ''', encoding="utf-8")
     logger.write_text(r'''function researchpack_log_file(path_value, mode_value)
 % Record a MATLAB file operation without requiring a toolbox.

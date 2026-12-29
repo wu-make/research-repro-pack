@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.33
+
+- Preflight configured package indexes against public PyPI and bypass stale or
+  unreachable mirrors before pip can install an older release successfully.
+- Stream Dashboard evidence arrays during paged requests to keep memory bounded
+  for very large runs.
+- Add an optional manual MATLAB-native workflow and a real MATLAB hook smoke
+  test that runs only when a MATLAB executable is available.
+
 ## v0.4.32
 
 - Correct macOS workflow documentation and CI comments after successful

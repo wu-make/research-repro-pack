@@ -55,10 +55,10 @@ class RunRecorder:
             env["R_PROFILE_USER"] = str(self.language_hooks["profile"])
         elif language == "matlab":
             hook_path = str(self.run_dir)
-            existing_matlab_path = env.get("MATLABPATH", "")
-            env["MATLABPATH"] = hook_path + (os.pathsep + existing_matlab_path if existing_matlab_path else "")
-            existing_octave_path = env.get("OCTAVE_PATH", "")
-            env["OCTAVE_PATH"] = hook_path + (os.pathsep + existing_octave_path if existing_octave_path else "")
+            executable = Path(self.config.command[0]).name.lower() if self.config.command else ""
+            if executable in {"octave", "octave-cli", "octave.exe", "octave-cli.exe"}:
+                existing_octave_path = env.get("OCTAVE_PATH", "")
+                env["OCTAVE_PATH"] = hook_path + (os.pathsep + existing_octave_path if existing_octave_path else "")
         return env
 
     def _write_streaming(self, stream, target: Path, console_stream, redact_values: tuple[str, ...] = ()) -> str:
@@ -184,7 +184,7 @@ class RunRecorder:
             "error": None,
         }
         try:
-            command_to_run = self._native_trace_command(command)
+            command_to_run = self._native_trace_command(self._matlab_command(command))
             popen_kwargs: dict[str, Any] = {}
             if os.name == "nt":
                 popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -352,6 +352,30 @@ class RunRecorder:
         if not self.config.native_trace or os.name == "nt" or shutil.which("strace") is None:
             return command
         return ["strace", "-f", "-e", "trace=file", "-o", str(self.run_dir / "native_trace.log"), "--", *command]
+
+    def _matlab_command(self, command: list[str]) -> list[str]:
+        """Prepare MATLAB batch invocations without shadowing startup internals."""
+        if self.language_hooks.get("language") != "matlab" or not command:
+            return command
+        executable = Path(command[0]).name.lower()
+        if not executable.startswith("matlab"):
+            return command
+        try:
+            batch_index = command.index("-batch")
+            expression = command[batch_index + 1]
+        except (ValueError, IndexError):
+            return command
+
+        def matlab_string(path: Path) -> str:
+            return str(path).replace("\\", "/").replace("'", "''")
+
+        project = matlab_string(self.project_root)
+        run_dir = matlab_string(self.run_dir)
+        startup = matlab_string(self.run_dir / "startup.m")
+        prefix = f"cd('{project}'); run('{startup}'); addpath('{run_dir}'); "
+        prepared = list(command)
+        prepared[batch_index + 1] = prefix + expression
+        return prepared
 
     def _native_trace_events(self) -> list[dict[str, Any]]:
         path = self.run_dir / "native_trace.log"

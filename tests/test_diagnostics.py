@@ -28,11 +28,38 @@ class DiagnosticsTests(unittest.TestCase):
             ["example-package"],
             index_url="https://mirror.example/simple/",
             runner=runner,
+            diagnose=lambda *args, **kwargs: {"status": "ok"},
         )
         self.assertTrue(result["fallback_attempted"])
         self.assertEqual(result["returncode"], 0)
         self.assertIn("https://mirror.example/simple/", calls[0])
         self.assertIn("https://pypi.org/simple/", calls[1])
+
+    def test_pip_install_uses_public_when_mirror_is_stale(self):
+        calls = []
+
+        class Result:
+            returncode = 0
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return Result()
+
+        result = pip_install_with_fallback(
+            ["research-repro-pack"],
+            index_url="https://mirror.example/simple/",
+            runner=runner,
+            diagnose=lambda *args, **kwargs: {
+                "status": "stale",
+                "selected_latest": "0.4.32",
+                "public_latest": "0.4.33",
+            },
+        )
+        self.assertTrue(result["preflight_forced_public"])
+        self.assertTrue(result["fallback_attempted"])
+        self.assertEqual(result["fallback_reason"], "stale-or-unreachable-index")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("https://pypi.org/simple/", calls[0])
     def test_empty_environment_does_not_fall_back_to_process_environment(self):
         from researchpack.diagnostics import _pip_config_index
 

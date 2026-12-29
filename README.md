@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.32 source archive is also installable directly from GitHub when PyPI is
+The v0.4.33 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.32.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.33.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -72,8 +72,10 @@ The report lists the effective index, latest versions seen by each index and a
 safe public-index installation command. Add `--strict` in automation when a
 stale mirror should fail the check.
 
-For an installation that automatically retries public PyPI after a configured
-mirror returns a pip error, use the built-in wrapper:
+For an installation that checks a configured mirror before invoking pip, use the
+built-in wrapper. If the mirror is behind public PyPI or unreachable, the
+wrapper sends the install directly to public PyPI. It also retries public PyPI
+after an ordinary mirror install error:
 
 ```bash
 python -m researchpack pip-install -- research-repro-pack
@@ -226,7 +228,9 @@ The standalone `snapshot` command applies the same default cap and writes a
 `<snapshot>` audit record when it stops at the limit.
 
 The Dashboard paginates run lists and large evidence arrays. Its API accepts
-`limit` and `offset` query parameters and caps a page at 200 records.
+`limit` and `offset` query parameters and caps a page at 200 records. Evidence
+arrays are read incrementally, so opening a page does not load a whole multi-GB
+JSON evidence file into memory.
 
 The recorder redacts values following common secret-like flags such as
 `--token`, `--password`, and `--api-key`. Environment variables with secret-like
@@ -300,7 +304,7 @@ On Windows, use the full executable path when MATLAB is not on `PATH`:
 python -m researchpack run --project . -- "C:\Program Files\MATLAB\R2022a\bin\matlab.exe" -batch "run('analysis.m')"
 ```
 
-The generated startup and `fopen` hook files are kept in the run directory and copied into an export package for review. MATLAB startup behavior varies by invocation, so the report retains the command and standard output as fallback evidence.
+The generated startup and `fopen` hook files are kept in the run directory and copied into an export package for review. For `matlab -batch`, the recorder safely bootstraps the project directory and hook after MATLAB initialization, avoiding startup-time shadowing of MATLAB internals. Other invocation modes retain the command and standard output as fallback evidence.
 
 Paths containing `train`, `val`, `test`, `dataset`, `config`, `checkpoint`, `weights`, or `model` receive a role hint. These are review hints based on names. They are deliberately labelled as candidates instead of being presented as ground truth.
 

@@ -61,14 +61,69 @@ def _page(items: list[Any], limit: int, offset: int) -> tuple[list[Any], dict[st
     return items[offset:offset + limit], {"total": len(items), "limit": limit, "offset": offset, "has_more": offset + limit < len(items)}
 
 
+def _iter_json_array(path: Path):
+    """Yield array members incrementally without loading the whole evidence file."""
+    decoder = json.JSONDecoder()
+    try:
+        with path.open("r", encoding="utf-8") as stream:
+            buffer = ""
+            started = False
+            while True:
+                if not buffer:
+                    chunk = stream.read(64 * 1024)
+                    if not chunk:
+                        return
+                    buffer = chunk
+                buffer = buffer.lstrip()
+                if not started:
+                    if not buffer.startswith("["):
+                        return
+                    buffer = buffer[1:]
+                    started = True
+                buffer = buffer.lstrip()
+                if buffer.startswith("]"):
+                    return
+                if buffer.startswith(","):
+                    buffer = buffer[1:].lstrip()
+                    if not buffer:
+                        continue
+                try:
+                    value, end = decoder.raw_decode(buffer)
+                except json.JSONDecodeError:
+                    chunk = stream.read(64 * 1024)
+                    if not chunk:
+                        return
+                    buffer += chunk
+                    continue
+                yield value
+                buffer = buffer[end:]
+    except (OSError, UnicodeError):
+        return
+
+
+def _json_array_page(path: Path, limit: int, offset: int) -> tuple[list[Any], dict[str, Any]]:
+    """Read only one page while retaining a bounded number of array members."""
+    items: list[Any] = []
+    total = 0
+    for value in _iter_json_array(path):
+        if offset <= total < offset + limit:
+            items.append(value)
+        total += 1
+    return items, {"total": total, "limit": limit, "offset": offset, "has_more": offset + limit < total}
+
+
 def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[str, Any]:
     run = read_json(path / "run.json", {}) or {}
     schema_errors = validate_run_manifest(run)
     environment = read_json(path / "environment.json", {}) or {}
-    data_usage = read_json(path / "data_usage.json", []) or []
-    artifacts = read_json(path / "artifacts.json", []) or []
-    parameters = read_json(path / "parameters.json", []) or []
-    metrics = read_json(path / "metrics.json", []) or []
+    array_keys = ("data_usage", "artifacts", "parameters", "metrics")
+    pagination: dict[str, dict[str, Any]] = {}
+    if limit is None:
+        arrays = {key: read_json(path / f"{key}.json", []) or [] for key in array_keys}
+    else:
+        arrays = {}
+        for key in array_keys:
+            arrays[key], pagination[key] = _json_array_page(path / f"{key}.json", limit, offset)
     language_hooks = read_json(path / "language_hooks.json", {}) or {}
     packages = environment.get("packages", {}) if isinstance(environment.get("packages", {}), dict) else {}
     result = {
@@ -85,16 +140,11 @@ def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[s
             "researchpack": environment.get("researchpack", {}),
         },
         "language_hooks": language_hooks,
-        "data_usage": data_usage,
-        "artifacts": artifacts,
-        "parameters": parameters,
-        "metrics": metrics,
+        **arrays,
         "report_url": f"/report/{path.name}",
     }
     if limit is not None:
-        for key in ("data_usage", "artifacts", "parameters", "metrics"):
-            result[key], metadata = _page(result[key], limit, offset)
-            result.setdefault("pagination", {})[key] = metadata
+        result["pagination"] = pagination
     return result
 
 
@@ -142,11 +192,17 @@ class DashboardServer:
         self.store = store.resolve()
 
     def runs(self, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]] | dict[str, Any]:
-        items = [_run_summary(path) for path in _run_directories(self.store)]
+        paths = _run_directories(self.store)
         if limit is None:
-            return items
-        page, metadata = _page(items, limit, offset)
-        return {"items": page, **metadata}
+            return [_run_summary(path) for path in paths]
+        selected = paths[offset:offset + limit]
+        return {
+            "items": [_run_summary(path) for path in selected],
+            "total": len(paths),
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + limit < len(paths),
+        }
 
     def detail(self, run_id: str, limit: int | None = None, offset: int = 0) -> dict[str, Any] | None:
         if not RUN_ID_RE.fullmatch(run_id):
