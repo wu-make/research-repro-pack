@@ -26,7 +26,9 @@ _MAX_PREFLIGHT_REQUIREMENT_FILES = 128
 
 def _requirement_project_name(value: str) -> str | None:
     text = str(value).strip()
-    if not text or text.startswith(("-", ".", "/", "\\")) or "://" in text or " @ " in text:
+    at_position = text.find("@")
+    direct_url = at_position >= 0 and "://" in text[at_position:]
+    if not text or text.startswith(("-", ".", "/", "\\")) or "://" in text or direct_url:
         return None
     match = _REQUIREMENT_NAME_RE.match(text)
     return match.group(1) if match else None
@@ -123,7 +125,7 @@ def pip_install_with_fallback(
             preflight.append({"project": project_name, "status": report.get("status"), "selected_latest": report.get("selected_latest"), "public_latest": report.get("public_latest")})
             if report.get("status") in {"stale", "mirror-unreachable"}:
                 force_public = True
-    command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--index-url", selected, *requirements]
+    command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--index-url", selected, *requirements]
     result: dict[str, Any] = {
         "selected_index": selected,
         "public_index": public,
@@ -147,7 +149,7 @@ def pip_install_with_fallback(
             return result
         result["fallback_attempted"] = True
         result["fallback_reason"] = "install-failed"
-    fallback_command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--index-url", public, *requirements]
+    fallback_command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--index-url", public, *requirements]
     fallback = runner(fallback_command, env=dict(env) if env is not None else None, check=False)
     fallback_raw_code = getattr(fallback, "returncode", 1)
     fallback_code = 0 if fallback_raw_code == 0 else int(fallback_raw_code or 1)

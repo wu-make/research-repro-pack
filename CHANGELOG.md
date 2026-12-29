@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.35
+
+- Make mirror-aware installs deterministic by adding `--no-cache-dir`, so a
+  stale local pip cache cannot hide a lagging or unreachable package index.
+- Skip direct URL and VCS requirements during recursive package-index
+  preflight, while continuing to inspect named packages and bounded nested
+  requirement or constraint files.
+- Add a 100,000-entry Dashboard regression covering paged evidence reads and
+  bounded memory use.
+
 ## v0.4.34
 
 - Preflight package names inside requirements and constraints files, including

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from researchpack.diagnostics import _fetch_text, diagnose_pypi, normalize_index_url, pip_install_with_fallback
+from researchpack.diagnostics import _fetch_text, _requirement_projects, diagnose_pypi, normalize_index_url, pip_install_with_fallback
 from researchpack.security import _marker_applies, audit_dependencies
 
 
@@ -34,6 +34,19 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["returncode"], 0)
         self.assertIn("https://mirror.example/simple/", calls[0])
         self.assertIn("https://pypi.org/simple/", calls[1])
+        self.assertIn("--no-cache-dir", calls[0])
+        self.assertIn("--no-cache-dir", calls[1])
+
+    def test_requirement_preflight_skips_direct_url_dependencies(self):
+        self.assertEqual(
+            _requirement_projects([
+                "package-one>=1",
+                "package-two @ https://example.invalid/package-two.whl",
+                "package-three@https://example.invalid/package-three.whl",
+                "git+https://example.invalid/repository.git",
+            ]),
+            ["package-one"],
+        )
 
     def test_pip_install_uses_public_when_mirror_is_stale(self):
         calls = []

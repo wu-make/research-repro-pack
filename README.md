@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.34 source archive is also installable directly from GitHub when PyPI is
+The v0.4.35 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.34.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.35.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -75,7 +75,9 @@ stale mirror should fail the check.
 For an installation that checks a configured mirror before invoking pip, use the
 built-in wrapper. If the mirror is behind public PyPI or unreachable, the
 wrapper sends the install directly to public PyPI. It also retries public PyPI
-after an ordinary mirror install error. Package names are preflighted when they
+after an ordinary mirror install error. It passes `--no-cache-dir` so a cached
+wheel cannot make a stale mirror appear current. Package names are preflighted
+when they
 are written directly on the command line or inside `-r` requirements and `-c`
 constraints files, including bounded nested includes:
 
@@ -347,7 +349,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.34`. It hardens cross-platform path handling,
+The latest PyPI release is `v0.4.35`. It hardens cross-platform path handling,
 adds native Windows reproduction scripts, captures safe non-Python toolchain
 versions, preserves common multi-language manifests, enables direct POSIX
 reproduction scripts, and sanitizes XML project secrets. It also preserves

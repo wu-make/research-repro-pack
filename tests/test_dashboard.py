@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import threading
+import tracemalloc
 import unittest
 from pathlib import Path
 from urllib.request import urlopen
@@ -79,6 +80,31 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual([item["path"] for item in detail["data_usage"]], [f"data/{index:05d}.csv" for index in range(4990, 4993)])
             self.assertEqual(detail["pagination"]["data_usage"]["total"], 5000)
             self.assertTrue(detail["pagination"]["data_usage"]["has_more"])
+
+    def test_dashboard_large_page_keeps_memory_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-huge"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-huge", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            with (run_dir / "data_usage.json").open("w", encoding="utf-8") as stream:
+                stream.write("[")
+                for index in range(100_000):
+                    if index:
+                        stream.write(",")
+                    stream.write(json.dumps({"path": f"data/{index:06d}.csv", "role_hint": "input"}))
+                stream.write("]")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            tracemalloc.start()
+            detail = DashboardServer(root, store).detail("run-huge", limit=5, offset=99_995)
+            _, peak = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+            self.assertEqual([item["path"] for item in detail["data_usage"]], [f"data/{index:06d}.csv" for index in range(99_995, 100_000)])
+            self.assertEqual(detail["pagination"]["data_usage"]["total"], 100_000)
+            self.assertLess(peak, 20 * 1024 * 1024)
 
     def test_dashboard_direct_pagination_clamps_invalid_bounds(self):
         with tempfile.TemporaryDirectory() as directory:
