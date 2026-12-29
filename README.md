@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.24 source archive is also installable directly from GitHub when PyPI is
+The v0.4.25 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.24.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.25.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -192,6 +192,7 @@ include_data = false
 native_trace = false
 max_hash_mb = 1024
 dependency_scan_max_mb = 64
+dependency_scan_max_files = 10000
 source_inventory_max_files = 200000
 timeout_seconds = 3600
 redact_names = ["wandb", "internal_key"]
@@ -200,10 +201,11 @@ redact_names = ["wandb", "internal_key"]
 Command-line options override the corresponding project defaults. A one-off
 timeout can be supplied with `--timeout 3600`.
 
-Dependency manifests are sampled at most 200 KB per file and 64 MB in
-aggregate by default. If a project exceeds the configured limit, the evidence
-contains an explicit skipped-scan record. Increase `dependency_scan_max_mb`
-when a larger audit is required.
+Dependency manifests are sampled at most 200 KB per file, 64 MB in aggregate,
+and 10,000 files by default. If a project exceeds either configured limit, the
+evidence contains an explicit skipped-scan record. Adjust
+`dependency_scan_max_mb` or `dependency_scan_max_files` when a larger audit is
+required.
 
 Source inventory records are capped at 200,000 files by default. The cap is
 recorded in the run evidence and can be adjusted with
@@ -321,7 +323,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.24`. It hardens cross-platform path handling,
+The latest PyPI release is `v0.4.25`. It hardens cross-platform path handling,
 adds native Windows reproduction scripts, captures safe non-Python toolchain
 versions, preserves common multi-language manifests, enables direct POSIX
 reproduction scripts, and sanitizes XML project secrets. It also preserves

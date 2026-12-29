@@ -98,6 +98,19 @@ class V030FeatureTests(unittest.TestCase):
             self.assertEqual(summary["reason"], "dependency_scan_size_cap")
             self.assertEqual(summary["sampled_bytes"], 128)
 
+    def test_dependency_scan_bounds_file_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / "a.txt").write_text("ignore", encoding="utf-8")
+            (project / "requirements.txt").write_text("a==1\n", encoding="utf-8")
+            (project / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+            records = collect_dependency_files(project, max_files=1)
+            self.assertEqual([item["path"] for item in records if not item.get("skipped")], ["pyproject.toml"])
+            summary = next(item for item in records if item.get("skipped"))
+            self.assertEqual(summary["reason"], "dependency_scan_file_cap")
+            self.assertEqual(summary["scanned_files"], 1)
+            self.assertEqual(summary["max_files"], 1)
+
     def test_runtime_executable_resolution_uses_command_and_path(self):
         self.assertEqual(resolve_command_executable([sys.executable], dict()), sys.executable)
         self.assertEqual(
@@ -120,13 +133,14 @@ class V030FeatureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
             (project / "researchpack.toml").write_text(
-                "[run]\nstore = 'records'\nmax_hash_mb = 8\ndependency_scan_max_mb = 2\nsource_inventory_max_files = 3\ntimeout_seconds = 12\nredact_names = ['wandb']\n",
+                "[run]\nstore = 'records'\nmax_hash_mb = 8\ndependency_scan_max_mb = 2\ndependency_scan_max_files = 7\nsource_inventory_max_files = 3\ntimeout_seconds = 12\nredact_names = ['wandb']\n",
                 encoding="utf-8",
             )
             config = load_project_config(project)
             self.assertEqual(config["store"], "records")
             self.assertEqual(config["max_hash_mb"], 8)
             self.assertEqual(config["dependency_scan_max_mb"], 2)
+            self.assertEqual(config["dependency_scan_max_files"], 7)
             self.assertEqual(config["source_inventory_max_files"], 3)
             self.assertEqual(config["timeout_seconds"], 12)
             self.assertEqual(config["redact_names"], ["wandb"])
@@ -135,7 +149,7 @@ class V030FeatureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory) / "project"
             project.mkdir()
-            (project / "researchpack.toml").write_text("[run]\nstore = 'records'\n", encoding="utf-8")
+            (project / "researchpack.toml").write_text("[run]\nstore = 'records'\ndependency_scan_max_files = 7\n", encoding="utf-8")
             (project / "script.py").write_text("print('ok')\n", encoding="utf-8")
             repo = Path(__file__).resolve().parents[1]
             completed = subprocess.run(
@@ -150,6 +164,9 @@ class V030FeatureTests(unittest.TestCase):
             self.assertIn("records", run_line)
             run_dir = Path(run_line.split(":", 1)[1].strip())
             environment = json.loads((run_dir / "environment.json").read_text(encoding="utf-8"))
+            run_config = json.loads((run_dir / "run_config.json").read_text(encoding="utf-8"))
+            self.assertEqual(run_config["dependency_scan_max_files"], 7)
+            self.assertEqual(environment["researchpack"]["dependency_scan_max_files"], 7)
             self.assertEqual(os.path.normcase(environment["runtime"]["python_executable"]), os.path.normcase(sys.executable))
             self.assertIn("runtime_version", environment["packages"])
 

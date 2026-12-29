@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import config_value, load_project_config
-from .environment import DEPENDENCY_SCAN_MAX_BYTES, collect_environment, collect_dependency_files
+from .environment import DEPENDENCY_SCAN_MAX_BYTES, DEPENDENCY_SCAN_MAX_FILES, collect_environment, collect_dependency_files
 from .dashboard import serve_dashboard
 from .exporter import export_run
 from .inventory import SOURCE_INVENTORY_MAX_FILES, snapshot_files, source_inventory
@@ -38,6 +38,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--native-trace", action="store_true", default=None, help="Linux 上使用 strace 补充非 Python 文件访问记录")
     run.add_argument("--max-hash-mb", type=int, default=None, help="完整哈希的单文件上限，默认 1024 MB")
     run.add_argument("--dependency-scan-max-mb", type=int, default=None, help="依赖文件聚合采样上限，默认 64 MB")
+    run.add_argument("--dependency-scan-max-files", type=int, default=None, help="依赖文件扫描数量上限，默认 10000")
     run.add_argument("--source-inventory-max-files", type=int, default=None, help="源文件清单数量上限，默认 200000")
     run.add_argument("--timeout", type=float, default=None, help="实验最长运行秒数，超时后终止整个进程树")
     run.add_argument("--redact-name", action="append", default=[], metavar="NAME", help="额外按名称脱敏的参数或环境变量，可重复使用")
@@ -48,6 +49,7 @@ def _build_parser() -> argparse.ArgumentParser:
     snapshot.add_argument("--out", default=None, help="JSON 输出路径，默认写入标准输出")
     snapshot.add_argument("--max-hash-mb", type=int, default=None)
     snapshot.add_argument("--dependency-scan-max-mb", type=int, default=None, help="依赖文件聚合采样上限，默认 64 MB")
+    snapshot.add_argument("--dependency-scan-max-files", type=int, default=None, help="依赖文件扫描数量上限，默认 10000")
     snapshot.add_argument("--source-inventory-max-files", type=int, default=None, help="源文件清单数量上限，默认 200000")
 
     listing = commands.add_parser("list", help="列出已记录的运行")
@@ -132,6 +134,14 @@ def _configured_source_inventory_max_files(value: int | None, config: dict) -> i
     return result
 
 
+def _configured_dependency_scan_max_files(value: int | None, config: dict) -> int:
+    raw = value if value is not None else config_value(config, "dependency_scan_max_files", DEPENDENCY_SCAN_MAX_FILES)
+    result = int(raw)
+    if result <= 0:
+        raise ValueError("dependency_scan_max_files 必须为正整数")
+    return result
+
+
 def _configured_redact_names(config: dict, cli_values: list[str]) -> tuple[str, ...]:
     configured = config_value(config, "redact_names", []) or []
     if isinstance(configured, str):
@@ -203,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
                 timeout_seconds=_configured_timeout(args.timeout, project_config),
                 redact_patterns=_configured_redact_names(project_config, args.redact_name),
                 dependency_scan_max_bytes=_configured_dependency_scan_bytes(args.dependency_scan_max_mb, project_config),
+                dependency_scan_max_files=_configured_dependency_scan_max_files(args.dependency_scan_max_files, project_config),
                 source_inventory_max_files=_configured_source_inventory_max_files(args.source_inventory_max_files, project_config),
             )).run()
             run_dir = Path(result["run_dir"])
@@ -224,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
                     project,
                     _configured_redact_names(project_config, []),
                     max_total_bytes=_configured_dependency_scan_bytes(args.dependency_scan_max_mb, project_config),
+                    max_files=_configured_dependency_scan_max_files(args.dependency_scan_max_files, project_config),
                 ),
             }
             if args.out:
@@ -274,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
             path = project / "researchpack.toml"
             if path.exists() and not args.force:
                 raise FileExistsError(f"配置文件已存在 {path}，使用 --force 覆盖")
-            path.write_text("""# Research Repro Pack project defaults\n[run]\nstore = \".researchpack\"\ninclude_source = true\ninclude_data = false\nnative_trace = false\nmax_hash_mb = 1024\n# Aggregate dependency-file sample memory limit.\ndependency_scan_max_mb = 64\n# Source inventory record limit for very large repositories.\nsource_inventory_max_files = 200000\n# Set to 0 to disable the timeout.\ntimeout_seconds = 0\n# Add project-specific names such as \"wandb_api_key\".\nredact_names = []\n""", encoding="utf-8")
+            path.write_text("""# Research Repro Pack project defaults\n[run]\nstore = \".researchpack\"\ninclude_source = true\ninclude_data = false\nnative_trace = false\nmax_hash_mb = 1024\n# Aggregate dependency-file sample memory limit.\ndependency_scan_max_mb = 64\n# Dependency manifest count limit for very large repositories.\ndependency_scan_max_files = 10000\n# Source inventory record limit for very large repositories.\nsource_inventory_max_files = 200000\n# Set to 0 to disable the timeout.\ntimeout_seconds = 0\n# Add project-specific names such as \"wandb_api_key\".\nredact_names = []\n""", encoding="utf-8")
             print(path)
             return 0
     except Exception as exc:

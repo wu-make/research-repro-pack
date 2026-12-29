@@ -139,6 +139,7 @@ class RunRecorder:
             "timeout_seconds": self.config.timeout_seconds,
             "redact_patterns": list(self.redact_patterns),
             "dependency_scan_max_bytes": self.config.dependency_scan_max_bytes,
+            "dependency_scan_max_files": self.config.dependency_scan_max_files,
             "source_inventory_max_files": self.config.source_inventory_max_files,
             "language_hooks": self.language_hooks,
         })
@@ -148,6 +149,7 @@ class RunRecorder:
             self.redact_patterns,
             known_secret_values,
             max_total_bytes=self.config.dependency_scan_max_bytes,
+            max_files=self.config.dependency_scan_max_files,
         )
         environment["researchpack"] = {
             "language": self.language_hooks.get("language"),
@@ -156,6 +158,7 @@ class RunRecorder:
             "native_trace_available": bool(os.name != "nt" and shutil.which("strace")),
             "timeout_seconds": self.config.timeout_seconds,
             "dependency_scan_max_bytes": self.config.dependency_scan_max_bytes,
+            "dependency_scan_max_files": self.config.dependency_scan_max_files,
             "source_inventory_max_files": self.config.source_inventory_max_files,
         }
         write_json(self.run_dir / "environment.json", environment)

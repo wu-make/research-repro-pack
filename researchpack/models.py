@@ -18,6 +18,7 @@ class RunConfig:
     timeout_seconds: float | None = None
     redact_patterns: tuple[str, ...] = ()
     dependency_scan_max_bytes: int = 64 * 1024 * 1024
+    dependency_scan_max_files: int = 10_000
     source_inventory_max_files: int = 200_000
 
 

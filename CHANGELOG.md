@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.25
+
+- Expose the dependency-manifest file-count cap through `researchpack.toml`,
+  `run` and `snapshot`, and record the selected limit in every run manifest.
+- Install the package from its built project metadata in every Python 3.10–3.14
+  CI matrix job so cross-version packaging failures cannot be hidden by an
+  editable source checkout.
+- Add regression coverage for deterministic dependency file-count truncation.
+
 ## v0.4.24
 
 - Sort source-walker directories and filenames so source inventory caps retain
