@@ -168,10 +168,11 @@ MATLAB hooks escape values before writing JSONL evidence and close temporary
 files reliably.
 
 The repository also includes a manually triggered `macos-native` workflow on
-`macos-15-intel`. It runs the same Python 3.10–3.14 tests one at a time on a
-real Intel macOS runner, which avoids the ARM runner allocation cancellations
-seen in the v0.4.29 audit. The workflow remains independent from the required
-release gate.
+`macos-15-intel`. It runs the full smoke suite on Python 3.11 using one real
+Intel macOS runner. The required Ubuntu/Windows matrix covers Python 3.10–3.14,
+while the single native job avoids the ARM and multi-runner allocation
+cancellations seen in the v0.4.29 audit. The workflow remains independent from
+the required release gate.
 
 ## Project configuration
 

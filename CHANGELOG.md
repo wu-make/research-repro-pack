@@ -3,8 +3,8 @@
 ## v0.4.30
 
 - Move the optional native macOS workflow to the Intel `macos-15-intel`
-  runner and serialize its Python matrix to avoid ARM runner allocation
-  cancellations.
+  runner and reduce it to one Python 3.11 smoke job to avoid ARM and
+  multi-runner allocation cancellations.
 - Sort large source inventories in place to reduce peak memory during the
   final deterministic ordering step.
 - Add regression assertions for the native runner selection and concurrency.

@@ -15,9 +15,11 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        # The required Ubuntu/Windows matrix covers Python 3.10–3.14. Keep
+        # this optional native job to one installation so macOS capacity is
+        # requested once and the runner can execute the complete smoke suite.
+        python-version: ["3.11"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
