@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.44
+
+- Keep Dashboard run directories inside the resolved `store/runs` root. Symlinked
+  or junctioned run directories that point outside the store are ignored, and
+  their reports cannot be served through the local HTTP endpoint.
+- Add a regression test for an external run-directory symlink.
+
 ## v0.4.43
 
 - Enforce strict JSON evidence parsing by rejecting `NaN`, `Infinity`, and

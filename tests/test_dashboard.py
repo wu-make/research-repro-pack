@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import threading
 import tracemalloc
@@ -218,6 +219,37 @@ class DashboardAndLanguageTests(unittest.TestCase):
             detail = DashboardServer(root, store).detail("run-unpaged-limit")
             self.assertEqual(detail["data_usage"], [])
             self.assertEqual(detail["evidence_errors"]["data_usage"], "invalid-evidence-json")
+
+    def test_dashboard_rejects_run_symlink_outside_store(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            runs = store / "runs"
+            runs.mkdir(parents=True)
+            outside = Path(directory) / "outside-run"
+            outside.mkdir()
+            (outside / "run.json").write_text(json.dumps({"run_id": "outside-run", "status": "succeeded"}), encoding="utf-8")
+            (outside / "report.html").write_text("outside", encoding="utf-8")
+            try:
+                os.symlink(outside, runs / "linked-run", target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symbolic links unavailable: {exc}")
+
+            server = DashboardServer(root, store)
+            self.assertEqual(server.runs(), [])
+            self.assertIsNone(server.detail("linked-run"))
+            httpd = server.make_server(port=0)
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            try:
+                response = urlopen(base + "/report/linked-run", timeout=3)
+                self.fail(f"unexpected report response {response.status}")
+            except Exception as exc:
+                self.assertIn("HTTP Error 404", str(exc))
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
 
 
 if __name__ == "__main__":

@@ -39,11 +39,42 @@ def _validate_evidence_value(value: Any) -> None:
             pending.extend((child, depth + 1) for child in current)
 
 
+def _safe_run_directory(runs_root: Path, candidate: Path) -> Path | None:
+    """Return a run directory only when it stays inside the runs root.
+
+    The dashboard serves local evidence files. Rejecting symlinked or junctioned
+    run directories prevents a crafted store from exposing an unrelated path.
+    ``resolve`` also catches Windows junctions on supported Python versions.
+    """
+    try:
+        if candidate.is_symlink():
+            return None
+        resolved = candidate.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if resolved.parent != runs_root or not resolved.is_dir() or not (resolved / "run.json").is_file():
+        return None
+    return resolved
+
+
+def _resolved_runs_root(store: Path) -> Path | None:
+    try:
+        root = (store / "runs").resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return root if root.is_dir() else None
+
+
 def _run_directories(store: Path) -> list[Path]:
-    root = store / "runs"
-    if not root.is_dir():
+    root = _resolved_runs_root(store)
+    if root is None:
         return []
-    return sorted((path for path in root.iterdir() if path.is_dir() and (path / "run.json").exists()), reverse=True)
+    paths = []
+    for path in root.iterdir():
+        safe = _safe_run_directory(root, path)
+        if safe is not None:
+            paths.append(safe)
+    return sorted(paths, reverse=True)
 
 
 def _run_summary(path: Path) -> dict[str, Any]:
@@ -302,8 +333,9 @@ class DashboardServer:
     def detail(self, run_id: str, limit: int | None = None, offset: int = 0) -> dict[str, Any] | None:
         if not RUN_ID_RE.fullmatch(run_id):
             return None
-        path = self.store / "runs" / run_id
-        if not path.is_dir() or not (path / "run.json").exists():
+        root = _resolved_runs_root(self.store)
+        path = _safe_run_directory(root, root / run_id) if root is not None else None
+        if path is None:
             return None
         if limit is not None:
             limit = max(1, int(limit))
@@ -349,8 +381,10 @@ class DashboardServer:
                     if not RUN_ID_RE.fullmatch(run_id):
                         self._send(b"Not found", "text/plain; charset=utf-8", 404)
                         return
-                    report = dashboard.store / "runs" / run_id / "report.html"
-                    if not report.exists():
+                    root = _resolved_runs_root(dashboard.store)
+                    run_path = _safe_run_directory(root, root / run_id) if root is not None else None
+                    report = run_path / "report.html" if run_path is not None else None
+                    if report is None or not report.is_file():
                         self._send(b"Report not found", "text/plain; charset=utf-8", 404)
                     else:
                         self._send(report.read_bytes(), "text/html; charset=utf-8")
