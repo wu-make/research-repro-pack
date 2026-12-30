@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.54
+
+- Bound the legacy unpaged Dashboard evidence endpoint by serialized bytes per
+  evidence file, preventing several individually valid arrays from creating an
+  oversized response in memory.
+- Add regression coverage for the aggregate evidence boundary while retaining
+  incremental paging for large stores.
+
 ## v0.4.53
 
 - Make Dashboard summaries and details resilient to malformed JSON field

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from urllib.request import urlopen
 
+import researchpack.dashboard as dashboard_module
 from researchpack.dashboard import DashboardServer
 from researchpack.language_hooks import prepare_language_hooks
 
@@ -232,6 +233,26 @@ class DashboardAndLanguageTests(unittest.TestCase):
             for name in ("artifacts", "parameters", "metrics"):
                 (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
             detail = DashboardServer(root, store).detail("run-unpaged-limit")
+            self.assertEqual(detail["data_usage"], [])
+            self.assertEqual(detail["evidence_errors"]["data_usage"], "invalid-evidence-json")
+
+    def test_dashboard_bounds_unpaged_evidence_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-unpaged-bytes"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-unpaged-bytes", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            (run_dir / "data_usage.json").write_text(json.dumps([{"payload": "x" * 80}, {"payload": "y" * 80}]), encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            original = dashboard_module._MAX_UNPAGED_EVIDENCE_BYTES
+            dashboard_module._MAX_UNPAGED_EVIDENCE_BYTES = 128
+            try:
+                detail = DashboardServer(root, store).detail("run-unpaged-bytes")
+            finally:
+                dashboard_module._MAX_UNPAGED_EVIDENCE_BYTES = original
             self.assertEqual(detail["data_usage"], [])
             self.assertEqual(detail["evidence_errors"]["data_usage"], "invalid-evidence-json")
 

@@ -17,6 +17,11 @@ _MAX_UNPAGED_EVIDENCE_ITEMS = 10_000
 _MAX_EVIDENCE_VALUE_DEPTH = 256
 _MAX_DASHBOARD_METADATA_BYTES = 2 * 1024 * 1024
 _MAX_DASHBOARD_REPORT_BYTES = 8 * 1024 * 1024
+# The paged endpoint already retains only one page in memory.  The legacy
+# unpaged endpoint is still useful to API clients, so cap each evidence file
+# independently to keep four arrays from multiplying an otherwise bounded
+# value limit into an unbounded response.
+_MAX_UNPAGED_EVIDENCE_BYTES = 8 * 1024 * 1024
 
 
 class EvidenceArrayError(ValueError):
@@ -279,9 +284,16 @@ def _json_array_page(path: Path, limit: int, offset: int) -> tuple[list[Any], di
 def _read_evidence_array(path: Path) -> list[Any]:
     """Read a complete evidence array for the unpaged endpoint."""
     values: list[Any] = []
+    encoded_bytes = 2  # account for the surrounding JSON array brackets
     for value in _iter_json_array(path):
         if len(values) >= _MAX_UNPAGED_EVIDENCE_ITEMS:
             raise EvidenceArrayError("evidence array exceeds unpaged item limit")
+        try:
+            encoded_bytes += len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        except (TypeError, UnicodeError, ValueError, RecursionError, MemoryError) as exc:
+            raise EvidenceArrayError("evidence value cannot be serialized") from exc
+        if encoded_bytes > _MAX_UNPAGED_EVIDENCE_BYTES:
+            raise EvidenceArrayError("evidence array exceeds unpaged byte limit")
         values.append(value)
     return values
 
