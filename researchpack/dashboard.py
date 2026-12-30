@@ -25,6 +25,7 @@ _MAX_PAGED_EVIDENCE_BYTES = 8 * 1024 * 1024
 _MAX_UNPAGED_EVIDENCE_BYTES = 8 * 1024 * 1024
 _MAX_UNPAGED_EVIDENCE_RESPONSE_BYTES = 16 * 1024 * 1024
 _MAX_DASHBOARD_API_RESPONSE_BYTES = 16 * 1024 * 1024
+_MAX_UNPAGED_RUNS = 10_000
 
 
 class EvidenceArrayError(ValueError):
@@ -33,6 +34,10 @@ class EvidenceArrayError(ValueError):
 
 class EvidenceArrayLimitError(EvidenceArrayError):
     """Raised when a valid evidence array exceeds a dashboard byte budget."""
+
+
+class DashboardLimitError(ValueError):
+    """Raised when a legacy unpaged Dashboard request exceeds a safe bound."""
 
 
 def _reject_json_constant(value: str) -> Any:
@@ -455,6 +460,8 @@ class DashboardServer:
     def runs(self, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]] | dict[str, Any]:
         paths = _run_directories(self.store)
         if limit is None:
+            if len(paths) > _MAX_UNPAGED_RUNS:
+                raise DashboardLimitError("unpaged run list exceeds dashboard limit")
             return [_run_summary(path) for path in paths]
         limit = max(1, int(limit))
         offset = max(0, int(offset))
@@ -512,7 +519,11 @@ class DashboardServer:
                 if route == "/api/runs":
                     paged = "limit" in query or "offset" in query
                     limit = _bounded_page(query.get("limit", [None])[0]) if paged else None
-                    payload = dashboard.runs(limit, _offset(query.get("offset", [None])[0]))
+                    try:
+                        payload = dashboard.runs(limit, _offset(query.get("offset", [None])[0]))
+                    except DashboardLimitError:
+                        self._send(b'{"error":"dashboard run list too large"}', "application/json; charset=utf-8", 413)
+                        return
                     self._send_json(payload)
                     return
                 if route.startswith("/api/runs/"):

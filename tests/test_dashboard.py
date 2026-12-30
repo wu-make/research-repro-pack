@@ -283,6 +283,30 @@ class DashboardAndLanguageTests(unittest.TestCase):
                 httpd.shutdown()
                 httpd.server_close()
 
+    def test_dashboard_rejects_unpaged_run_list_over_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-list-limit"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-list-limit", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            for name in ("data_usage", "artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            original = dashboard_module._MAX_UNPAGED_RUNS
+            dashboard_module._MAX_UNPAGED_RUNS = 0
+            httpd = DashboardServer(root, store).make_server(port=0)
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with self.assertRaises(HTTPError) as context:
+                    urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/api/runs", timeout=3)
+                self.assertEqual(context.exception.code, 413)
+            finally:
+                dashboard_module._MAX_UNPAGED_RUNS = original
+                httpd.shutdown()
+                httpd.server_close()
+
     def test_dashboard_bounds_unpaged_evidence_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"

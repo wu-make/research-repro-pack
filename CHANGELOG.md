@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.56
+
+- Reject unpaged Dashboard run-list requests above the safe run-count bound
+  before serializing a potentially huge response.
+- Add regression coverage for run-list, evidence-page, and API response limits.
+
 ## v0.4.55
 
 - Bound paged Dashboard evidence pages and serialized API responses in addition
