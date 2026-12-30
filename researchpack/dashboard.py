@@ -52,7 +52,19 @@ def _safe_run_directory(runs_root: Path, candidate: Path) -> Path | None:
         resolved = candidate.resolve()
     except (OSError, RuntimeError, ValueError):
         return None
-    if resolved.parent != runs_root or not resolved.is_dir() or not (resolved / "run.json").is_file():
+    manifest = resolved / "run.json"
+    if manifest.is_symlink():
+        return None
+    try:
+        manifest_resolved = manifest.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if (
+        resolved.parent != runs_root
+        or not resolved.is_dir()
+        or manifest_resolved.parent != resolved
+        or not manifest_resolved.is_file()
+    ):
         return None
     return resolved
 
@@ -63,6 +75,22 @@ def _resolved_runs_root(store: Path) -> Path | None:
     except (OSError, RuntimeError, ValueError):
         return None
     return root if root.is_dir() else None
+
+
+def _safe_run_file(run_path: Path, name: str) -> Path | None:
+    """Resolve a fixed run file only when it remains inside that run directory."""
+    candidate = run_path / name
+    try:
+        if candidate.is_symlink():
+            return None
+        if not candidate.exists():
+            return candidate
+        resolved = candidate.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if resolved.parent != run_path:
+        return None
+    return resolved
 
 
 def _run_directories(store: Path) -> list[Path]:
@@ -78,7 +106,9 @@ def _run_directories(store: Path) -> list[Path]:
 
 
 def _run_summary(path: Path) -> dict[str, Any]:
-    run = read_json(path / "run.json", {}) or {}
+    run_file = _safe_run_file(path, "run.json")
+    run = read_json(run_file, {}) if run_file is not None else {}
+    run = run or {}
     schema_errors = validate_run_manifest(run)
     return {
         "run_id": run.get("run_id", path.name),
@@ -228,25 +258,46 @@ def _read_evidence_array(path: Path) -> list[Any]:
 
 
 def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[str, Any]:
-    run = read_json(path / "run.json", {}) or {}
+    run_file = _safe_run_file(path, "run.json")
+    run = read_json(run_file, {}) if run_file is not None else {}
+    run = run or {}
     schema_errors = validate_run_manifest(run)
-    environment = read_json(path / "environment.json", {}) or {}
+    environment_file = _safe_run_file(path, "environment.json")
+    environment = read_json(environment_file, {}) if environment_file is not None else {}
+    environment = environment or {}
     array_keys = ("data_usage", "artifacts", "parameters", "metrics")
     pagination: dict[str, dict[str, Any]] = {}
     evidence_errors: dict[str, str] = {}
     if limit is None:
         arrays = {}
         for key in array_keys:
+            evidence_file = _safe_run_file(path, f"{key}.json")
             try:
-                arrays[key] = _read_evidence_array(path / f"{key}.json")
+                if evidence_file is None:
+                    raise EvidenceArrayError("evidence file resolves outside run directory")
+                arrays[key] = _read_evidence_array(evidence_file)
             except EvidenceArrayError:
                 arrays[key] = []
                 evidence_errors[key] = "invalid-evidence-json"
     else:
         arrays = {}
         for key in array_keys:
-            arrays[key], pagination[key] = _json_array_page(path / f"{key}.json", limit, offset)
-    language_hooks = read_json(path / "language_hooks.json", {}) or {}
+            evidence_file = _safe_run_file(path, f"{key}.json")
+            if evidence_file is None:
+                arrays[key] = []
+                pagination[key] = {
+                    "total": 0,
+                    "limit": limit,
+                    "offset": offset,
+                    "has_more": False,
+                    "complete": False,
+                    "error": "invalid-evidence-json",
+                }
+            else:
+                arrays[key], pagination[key] = _json_array_page(evidence_file, limit, offset)
+    language_hooks_file = _safe_run_file(path, "language_hooks.json")
+    language_hooks = read_json(language_hooks_file, {}) if language_hooks_file is not None else {}
+    language_hooks = language_hooks or {}
     packages = environment.get("packages", {}) if isinstance(environment.get("packages", {}), dict) else {}
     result = {
         "run": run,
@@ -383,7 +434,7 @@ class DashboardServer:
                         return
                     root = _resolved_runs_root(dashboard.store)
                     run_path = _safe_run_directory(root, root / run_id) if root is not None else None
-                    report = run_path / "report.html" if run_path is not None else None
+                    report = _safe_run_file(run_path, "report.html") if run_path is not None else None
                     if report is None or not report.is_file():
                         self._send(b"Report not found", "text/plain; charset=utf-8", 404)
                     else:

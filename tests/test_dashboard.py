@@ -251,6 +251,46 @@ class DashboardAndLanguageTests(unittest.TestCase):
                 httpd.shutdown()
                 httpd.server_close()
 
+    def test_dashboard_rejects_evidence_and_report_symlinks_outside_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-file-links"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-file-links", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            outside = Path(directory) / "outside-evidence.json"
+            outside.write_text('[{"path":"outside.csv"}]', encoding="utf-8")
+            outside_report = Path(directory) / "outside-report.html"
+            outside_report.write_text("outside", encoding="utf-8")
+            try:
+                os.symlink(outside, run_dir / "data_usage.json")
+                os.symlink(outside_report, run_dir / "report.html")
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symbolic links unavailable: {exc}")
+
+            server = DashboardServer(root, store)
+            paged = server.detail("run-file-links", limit=5, offset=0)
+            full = server.detail("run-file-links")
+            self.assertEqual(paged["data_usage"], [])
+            self.assertEqual(paged["pagination"]["data_usage"]["error"], "invalid-evidence-json")
+            self.assertEqual(full["data_usage"], [])
+            self.assertEqual(full["evidence_errors"]["data_usage"], "invalid-evidence-json")
+            httpd = server.make_server(port=0)
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            try:
+                response = urlopen(base + "/report/run-file-links", timeout=3)
+                self.fail(f"unexpected report response {response.status}")
+            except Exception as exc:
+                self.assertIn("HTTP Error 404", str(exc))
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

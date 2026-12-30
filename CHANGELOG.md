@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.45
+
+- Reject Dashboard evidence and report files that are symlinked or junctioned
+  outside their run directory, in addition to protecting the run directory
+  itself.
+- Add regression coverage for external evidence and report file links.
+
 ## v0.4.44
 
 - Keep Dashboard run directories inside the resolved `store/runs` root. Symlinked

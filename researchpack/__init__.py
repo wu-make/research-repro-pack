@@ -11,4 +11,4 @@ __all__ = [
     "record_param",
 ]
 
-__version__ = "0.4.44"
+__version__ = "0.4.45"
