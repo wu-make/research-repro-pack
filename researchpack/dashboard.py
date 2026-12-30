@@ -22,6 +22,10 @@ class EvidenceArrayError(ValueError):
     """Raised when a stored evidence array cannot be read completely."""
 
 
+def _reject_json_constant(value: str) -> Any:
+    raise ValueError(f"non-standard JSON constant: {value}")
+
+
 def _validate_evidence_value(value: Any) -> None:
     """Reject deeply nested values without recursively walking user data."""
     pending: list[tuple[Any, int]] = [(value, 1)]
@@ -83,12 +87,13 @@ def _page(items: list[Any], limit: int, offset: int) -> tuple[list[Any], dict[st
 
 def _iter_json_array(path: Path):
     """Yield array members incrementally and reject truncated or malformed JSON."""
-    decoder = json.JSONDecoder()
+    decoder = json.JSONDecoder(parse_constant=_reject_json_constant)
     try:
         with path.open("r", encoding="utf-8") as stream:
             buffer = ""
             started = False
             expect_value = True
+            after_comma = False
 
             def consume_trailing() -> None:
                 if buffer.strip():
@@ -117,6 +122,8 @@ def _iter_json_array(path: Path):
                 buffer = buffer.lstrip()
                 if expect_value:
                     if buffer.startswith("]"):
+                        if after_comma:
+                            raise EvidenceArrayError("trailing comma in JSON array")
                         buffer = buffer[1:]
                         consume_trailing()
                         return
@@ -138,6 +145,7 @@ def _iter_json_array(path: Path):
                     yield value
                     buffer = buffer[end:]
                     expect_value = False
+                    after_comma = False
                     continue
                 if buffer.startswith("]"):
                     buffer = buffer[1:]
@@ -146,6 +154,7 @@ def _iter_json_array(path: Path):
                 if buffer.startswith(","):
                     buffer = buffer[1:]
                     expect_value = True
+                    after_comma = True
                     continue
                 raise EvidenceArrayError("missing comma or closing bracket in JSON array")
     except EvidenceArrayError:

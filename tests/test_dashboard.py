@@ -146,6 +146,23 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual(len(full["data_usage"]), 0)
             self.assertEqual(full["evidence_errors"]["data_usage"], "invalid-evidence-json")
 
+    def test_dashboard_rejects_nonstandard_constants_and_trailing_commas(self):
+        for payload in ("[NaN]", "[1,]"):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "project"
+                store = root / ".researchpack"
+                run_dir = store / "runs" / "run-strict-json"
+                run_dir.mkdir(parents=True)
+                (run_dir / "run.json").write_text(json.dumps({"run_id": "run-strict-json", "status": "succeeded"}), encoding="utf-8")
+                (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+                (run_dir / "data_usage.json").write_text(payload, encoding="utf-8")
+                for name in ("artifacts", "parameters", "metrics"):
+                    (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+                detail = DashboardServer(root, store).detail("run-strict-json", limit=5, offset=0)
+                self.assertEqual(len(detail["data_usage"]), 0)
+                self.assertFalse(detail["pagination"]["data_usage"]["complete"])
+                self.assertEqual(detail["pagination"]["data_usage"]["error"], "invalid-evidence-json")
+
     def test_dashboard_bounds_memory_for_huge_corrupted_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"

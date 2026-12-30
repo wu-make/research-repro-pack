@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.43
+
+- Enforce strict JSON evidence parsing by rejecting `NaN`, `Infinity`, and
+  other non-standard constants.
+- Reject trailing commas so malformed arrays cannot appear as valid Dashboard
+  evidence.
+- Add regression coverage for both malformed JSON forms.
+
 ## v0.4.42
 
 - Force public PyPI when mirror preflight diagnostics raise an unexpected
