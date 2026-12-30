@@ -19,7 +19,7 @@ def _table(rows: list[tuple[str, Any]]) -> str:
 def build_report(run_dir: Path) -> str:
     def safe_read(name: str, default: Any) -> Any:
         path = run_dir / name
-        if path.is_symlink() or (path.exists() and is_link_or_reparse_point(path)):
+        if is_link_or_reparse_point(path):
             return default
         return read_json(path, default)
 
@@ -133,7 +133,7 @@ def write_report(run_dir: Path) -> Path:
     if is_link_or_reparse_point(run_dir) or not run_dir.is_dir():
         raise ValueError("run directory must be a real directory")
     path = run_dir / "report.html"
-    if path.is_symlink() or (path.exists() and is_link_or_reparse_point(path)):
+    if is_link_or_reparse_point(path):
         raise ValueError("report.html must not be a symbolic link or reparse point")
     path.write_text(build_report(run_dir), encoding="utf-8")
     return path

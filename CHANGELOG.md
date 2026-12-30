@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.52
+
+- Distinguish missing files from Windows reparse points during cross-platform
+  scans, preventing false link rejections on normal output paths.
+- Handle Dashboard report deletion races as a clean 404 instead of a server
+  error, with regression coverage for the boundary behavior.
+
 ## v0.4.51
 
 - Close the dangling-symbolic-link boundary for report writes and export

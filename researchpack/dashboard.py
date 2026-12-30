@@ -460,10 +460,14 @@ class DashboardServer:
                     report = _safe_run_file(run_path, "report.html") if run_path is not None else None
                     if report is None or not report.is_file():
                         self._send(b"Report not found", "text/plain; charset=utf-8", 404)
-                    elif report.stat().st_size > _MAX_DASHBOARD_REPORT_BYTES:
-                        self._send(b"Report too large", "text/plain; charset=utf-8", 413)
                     else:
-                        self._send(report.read_bytes(), "text/html; charset=utf-8")
+                        try:
+                            if report.stat().st_size > _MAX_DASHBOARD_REPORT_BYTES:
+                                self._send(b"Report too large", "text/plain; charset=utf-8", 413)
+                            else:
+                                self._send(report.read_bytes(), "text/html; charset=utf-8")
+                        except OSError:
+                            self._send(b"Report not found", "text/plain; charset=utf-8", 404)
                     return
                 self._send(b"Not found", "text/plain; charset=utf-8", 404)
 

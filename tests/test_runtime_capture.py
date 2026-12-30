@@ -39,6 +39,10 @@ class RuntimeCaptureTests(unittest.TestCase):
             "researchpack.utils.os.lstat", return_value=SimpleNamespace(st_file_attributes=0x0400)
         ):
             self.assertTrue(is_link_or_reparse_point(path))
+        with patch("researchpack.utils.os.name", "nt"), patch.object(Path, "is_symlink", return_value=False), patch(
+            "researchpack.utils.os.lstat", side_effect=FileNotFoundError
+        ):
+            self.assertFalse(is_link_or_reparse_point(path))
 
     def test_export_inside_project_does_not_recurse_or_replace_project(self):
         with tempfile.TemporaryDirectory() as directory:

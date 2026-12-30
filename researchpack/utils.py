@@ -303,6 +303,10 @@ def is_link_or_reparse_point(path: Path) -> bool:
         if os.name == "nt":
             attributes = getattr(os.lstat(path), "st_file_attributes", 0)
             return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400))
+    except FileNotFoundError:
+        # A missing path is not a link. Callers that need to distinguish an
+        # inaccessible entry still receive ``True`` for other OSError types.
+        return False
     except OSError:
         return True
     return False
