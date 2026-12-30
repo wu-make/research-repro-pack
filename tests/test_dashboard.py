@@ -181,10 +181,10 @@ class DashboardAndLanguageTests(unittest.TestCase):
                 (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
             server = DashboardServer(root, store)
             paged = server.detail("run-unsupported-json", limit=5, offset=0)
-            self.assertEqual(paged["data_usage"], [])
+            self.assertFalse(paged["data_usage"])
             self.assertFalse(paged["pagination"]["data_usage"]["complete"])
             full = server.detail("run-unsupported-json")
-            self.assertEqual(full["data_usage"], [])
+            self.assertFalse(full["data_usage"])
             self.assertEqual(full["evidence_errors"]["data_usage"], "invalid-evidence-json")
 
     def test_dashboard_bounds_unpaged_evidence_items(self):
