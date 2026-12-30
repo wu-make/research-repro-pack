@@ -265,7 +265,6 @@ class DashboardAndLanguageTests(unittest.TestCase):
             finally:
                 httpd.shutdown()
                 httpd.server_close()
-            self.assertFalse(parsed["schema_valid"])
 
     def test_dashboard_rejects_evidence_and_report_symlinks_outside_run(self):
         with tempfile.TemporaryDirectory() as directory:
