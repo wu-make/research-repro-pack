@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.53
+
+- Make Dashboard summaries and details resilient to malformed JSON field
+  shapes, including non-list commands/warnings and non-object environment
+  sections.
+- Add regression coverage so damaged metadata remains inspectable without
+  breaking the local API or browser view.
+
 ## v0.4.52
 
 - Distinguish missing files from Windows reparse points during cross-platform

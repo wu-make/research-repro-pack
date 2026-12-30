@@ -265,6 +265,7 @@ class DashboardAndLanguageTests(unittest.TestCase):
             finally:
                 httpd.shutdown()
                 httpd.server_close()
+            self.assertFalse(parsed["schema_valid"])
 
     def test_dashboard_rejects_evidence_and_report_symlinks_outside_run(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -348,7 +349,26 @@ class DashboardAndLanguageTests(unittest.TestCase):
             finally:
                 httpd.shutdown()
                 httpd.server_close()
-            self.assertFalse(parsed["schema_valid"])
+
+    def test_dashboard_handles_malformed_environment_and_manifest_shapes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-malformed-shapes"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-malformed-shapes", "status": "failed", "command": "bad", "warnings": "bad"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": [], "git": "bad", "packages": []}), encoding="utf-8")
+            for name in ("data_usage", "artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            server = DashboardServer(root, store)
+            summary = server.runs(limit=1, offset=0)["items"][0]
+            detail = server.detail("run-malformed-shapes", limit=1, offset=0)
+            self.assertEqual(summary["command"], [])
+            self.assertEqual(summary["warnings_count"], 0)
+            self.assertEqual(detail["run"]["command"], [])
+            self.assertEqual(detail["run"]["warnings"], [])
+            self.assertIsNone(detail["environment"]["platform"])
+            self.assertIsNone(detail["environment"]["git"])
 
     def test_dashboard_bounds_metadata_and_report_file_sizes(self):
         with tempfile.TemporaryDirectory() as directory:

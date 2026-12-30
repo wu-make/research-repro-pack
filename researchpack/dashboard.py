@@ -132,6 +132,12 @@ def _run_summary(path: Path) -> dict[str, Any]:
     run_file = _safe_run_file(path, "run.json")
     raw_run = _read_dashboard_json(run_file, {})
     run = raw_run if isinstance(raw_run, dict) else {}
+    command = run.get("command", [])
+    if not isinstance(command, list):
+        command = []
+    warnings = run.get("warnings", [])
+    if not isinstance(warnings, list):
+        warnings = []
     schema_errors = validate_run_manifest(raw_run)
     return {
         "run_id": run.get("run_id", path.name),
@@ -140,11 +146,11 @@ def _run_summary(path: Path) -> dict[str, Any]:
         "finished_at": run.get("finished_at"),
         "duration_seconds": run.get("duration_seconds", 0),
         "language": run.get("language", "unknown"),
-        "command": run.get("command", []),
+        "command": [str(item) for item in command],
         "file_access_count": run.get("file_access_count", 0),
         "data_candidate_count": run.get("data_candidate_count", 0),
         "artifact_count": run.get("artifact_count", 0),
-        "warnings_count": len(run.get("warnings", [])),
+        "warnings_count": len(warnings),
         "schema_valid": not schema_errors,
         "schema_errors": schema_errors,
     }
@@ -283,7 +289,12 @@ def _read_evidence_array(path: Path) -> list[Any]:
 def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[str, Any]:
     run_file = _safe_run_file(path, "run.json")
     raw_run = _read_dashboard_json(run_file, {})
-    run = raw_run if isinstance(raw_run, dict) else {}
+    run = dict(raw_run) if isinstance(raw_run, dict) else {}
+    if run:
+        command = run.get("command", [])
+        run["command"] = [str(item) for item in command] if isinstance(command, list) else []
+        warnings = run.get("warnings", [])
+        run["warnings"] = warnings if isinstance(warnings, list) else []
     schema_errors = validate_run_manifest(raw_run)
     environment_file = _safe_run_file(path, "environment.json")
     raw_environment = _read_dashboard_json(environment_file, {})
@@ -321,15 +332,18 @@ def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[s
     language_hooks_file = _safe_run_file(path, "language_hooks.json")
     raw_language_hooks = _read_dashboard_json(language_hooks_file, {})
     language_hooks = raw_language_hooks if isinstance(raw_language_hooks, dict) else {}
+    platform_value = environment.get("platform")
+    platform = platform_value if isinstance(platform_value, dict) else None
+    git = environment.get("git") if isinstance(environment.get("git"), dict) else None
     packages = environment.get("packages", {}) if isinstance(environment.get("packages", {}), dict) else {}
     result = {
         "run": run,
         "schema_valid": not schema_errors,
         "schema_errors": schema_errors,
         "environment": {
-            "python": environment.get("platform", {}).get("python"),
-            "platform": environment.get("platform"),
-            "git": environment.get("git"),
+            "python": platform.get("python") if platform is not None else None,
+            "platform": platform,
+            "git": git,
             "gpu": environment.get("gpu"),
             "dependency_files": environment.get("dependency_files", []),
             "package_count": len(packages.get("pip_freeze", [])),
