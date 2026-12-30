@@ -134,6 +134,28 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(_fetch_text("https://example.invalid/", attempts=3, sleep_seconds=0), "ok")
         self.assertEqual(attempts["count"], 3)
 
+    def test_fetch_text_adds_cache_busting_query(self):
+        requests = []
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b"ok"
+
+        def open_request(request, timeout):
+            requests.append(request.full_url)
+            return Response()
+
+        with patch("researchpack.diagnostics.urllib.request.urlopen", side_effect=open_request):
+            self.assertEqual(_fetch_text("https://example.invalid/simple/?existing=1", attempts=1), "ok")
+        self.assertIn("existing=1", requests[0])
+        self.assertIn("researchpack_cache=", requests[0])
+
     def test_index_normalization_removes_credentials(self):
         self.assertEqual(normalize_index_url("https://user:password@example.test/simple"), "https://example.test/simple/")
 

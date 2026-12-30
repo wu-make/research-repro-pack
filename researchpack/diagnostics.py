@@ -243,6 +243,10 @@ def effective_index_url(index_url: str | None = None, env: Mapping[str, str] | N
 
 
 def _fetch_json(url: str, timeout: float = 15.0, attempts: int = 3, sleep_seconds: float = 1.0) -> dict[str, Any]:
+    parsed = urllib.parse.urlsplit(url)
+    query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    query.append(("researchpack_cache", str(time.time_ns())))
+    url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
     request = urllib.request.Request(
         url,
         headers={
@@ -271,6 +275,10 @@ def _fetch_json(url: str, timeout: float = 15.0, attempts: int = 3, sleep_second
 
 
 def _fetch_text(url: str, timeout: float = 15.0, attempts: int = 3, sleep_seconds: float = 1.0) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    query.append(("researchpack_cache", str(time.time_ns())))
+    url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), parsed.fragment))
     request = urllib.request.Request(
         url,
         headers={

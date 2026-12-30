@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.41
+
+- Add a cache-busting query to PyPI JSON and simple-index requests. Some CDN
+  edges continued serving an older public release despite no-cache headers,
+  which could make a stale mirror look current during propagation.
+- Add regression coverage proving existing query parameters are preserved while
+  diagnostics request a fresh response.
+
 ## v0.4.40
 
 - Bound the unpaged Dashboard evidence endpoint so oversized but valid arrays are
