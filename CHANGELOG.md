@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.55
+
+- Bound paged Dashboard evidence pages and serialized API responses in addition
+  to the per-file unpaged limit, preventing oversized valid evidence from
+  creating a large HTTP response.
+- Add regression coverage for paged, unpaged, and HTTP response byte limits.
+
 ## v0.4.54
 
 - Bound the legacy unpaged Dashboard evidence endpoint by serialized bytes per

@@ -21,11 +21,18 @@ _MAX_DASHBOARD_REPORT_BYTES = 8 * 1024 * 1024
 # unpaged endpoint is still useful to API clients, so cap each evidence file
 # independently to keep four arrays from multiplying an otherwise bounded
 # value limit into an unbounded response.
+_MAX_PAGED_EVIDENCE_BYTES = 8 * 1024 * 1024
 _MAX_UNPAGED_EVIDENCE_BYTES = 8 * 1024 * 1024
+_MAX_UNPAGED_EVIDENCE_RESPONSE_BYTES = 16 * 1024 * 1024
+_MAX_DASHBOARD_API_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
 class EvidenceArrayError(ValueError):
     """Raised when a stored evidence array cannot be read completely."""
+
+
+class EvidenceArrayLimitError(EvidenceArrayError):
+    """Raised when a valid evidence array exceeds a dashboard byte budget."""
 
 
 def _reject_json_constant(value: str) -> Any:
@@ -258,17 +265,38 @@ def _iter_json_array(path: Path):
         raise EvidenceArrayError("unable to read evidence JSON") from exc
 
 
+def _encoded_json_value_size(value: Any) -> int:
+    try:
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    except (TypeError, UnicodeError, ValueError, RecursionError, MemoryError) as exc:
+        raise EvidenceArrayError("evidence value cannot be serialized") from exc
+
+
 def _json_array_page(path: Path, limit: int, offset: int) -> tuple[list[Any], dict[str, Any]]:
     """Read only one page while retaining a bounded number of array members."""
     limit = max(1, int(limit))
     offset = max(0, int(offset))
     items: list[Any] = []
     total = 0
+    page_bytes = 2
     try:
         for value in _iter_json_array(path):
             if offset <= total < offset + limit:
+                value_bytes = _encoded_json_value_size(value) + (1 if items else 0)
+                if page_bytes + value_bytes > _MAX_PAGED_EVIDENCE_BYTES:
+                    raise EvidenceArrayLimitError("evidence page exceeds byte limit")
                 items.append(value)
+                page_bytes += value_bytes
             total += 1
+    except EvidenceArrayLimitError:
+        return [], {
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": False,
+            "complete": False,
+            "error": "evidence-page-too-large",
+        }
     except EvidenceArrayError:
         return [], {
             "total": total,
@@ -281,20 +309,23 @@ def _json_array_page(path: Path, limit: int, offset: int) -> tuple[list[Any], di
     return items, {"total": total, "limit": limit, "offset": offset, "has_more": offset + limit < total, "complete": True}
 
 
-def _read_evidence_array(path: Path) -> list[Any]:
-    """Read a complete evidence array for the unpaged endpoint."""
+def _read_evidence_array_bounded(path: Path, byte_limit: int) -> tuple[list[Any], int]:
+    """Read one complete evidence array while enforcing a serialized byte budget."""
     values: list[Any] = []
     encoded_bytes = 2  # account for the surrounding JSON array brackets
     for value in _iter_json_array(path):
         if len(values) >= _MAX_UNPAGED_EVIDENCE_ITEMS:
             raise EvidenceArrayError("evidence array exceeds unpaged item limit")
-        try:
-            encoded_bytes += len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-        except (TypeError, UnicodeError, ValueError, RecursionError, MemoryError) as exc:
-            raise EvidenceArrayError("evidence value cannot be serialized") from exc
-        if encoded_bytes > _MAX_UNPAGED_EVIDENCE_BYTES:
-            raise EvidenceArrayError("evidence array exceeds unpaged byte limit")
+        encoded_bytes += _encoded_json_value_size(value) + (1 if values else 0)
+        if encoded_bytes > min(_MAX_UNPAGED_EVIDENCE_BYTES, max(0, int(byte_limit))):
+            raise EvidenceArrayLimitError("evidence array exceeds unpaged byte limit")
         values.append(value)
+    return values, encoded_bytes
+
+
+def _read_evidence_array(path: Path) -> list[Any]:
+    """Read a complete evidence array for the unpaged endpoint."""
+    values, _ = _read_evidence_array_bounded(path, _MAX_UNPAGED_EVIDENCE_BYTES)
     return values
 
 
@@ -316,12 +347,18 @@ def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[s
     evidence_errors: dict[str, str] = {}
     if limit is None:
         arrays = {}
+        remaining_evidence_bytes = _MAX_UNPAGED_EVIDENCE_RESPONSE_BYTES
         for key in array_keys:
             evidence_file = _safe_run_file(path, f"{key}.json")
             try:
                 if evidence_file is None:
                     raise EvidenceArrayError("evidence file resolves outside run directory")
-                arrays[key] = _read_evidence_array(evidence_file)
+                arrays[key], consumed_bytes = _read_evidence_array_bounded(evidence_file, remaining_evidence_bytes)
+                remaining_evidence_bytes = max(0, remaining_evidence_bytes - consumed_bytes)
+            except EvidenceArrayLimitError:
+                arrays[key] = []
+                evidence_errors[key] = "evidence-size-limit"
+                remaining_evidence_bytes = 0
             except EvidenceArrayError:
                 arrays[key] = []
                 evidence_errors[key] = "invalid-evidence-json"
@@ -454,6 +491,17 @@ class DashboardServer:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _send_json(self, payload: Any, status: int = 200) -> None:
+                try:
+                    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                except (TypeError, UnicodeError, ValueError, RecursionError, MemoryError):
+                    self._send(b'{"error":"invalid dashboard response"}', "application/json; charset=utf-8", 500)
+                    return
+                if len(body) > _MAX_DASHBOARD_API_RESPONSE_BYTES:
+                    self._send(b'{"error":"dashboard response too large"}', "application/json; charset=utf-8", 413)
+                    return
+                self._send(body, "application/json; charset=utf-8", status)
+
             def do_GET(self) -> None:  # noqa: N802
                 parsed = urlparse(self.path)
                 route = unquote(parsed.path)
@@ -465,16 +513,16 @@ class DashboardServer:
                     paged = "limit" in query or "offset" in query
                     limit = _bounded_page(query.get("limit", [None])[0]) if paged else None
                     payload = dashboard.runs(limit, _offset(query.get("offset", [None])[0]))
-                    self._send(json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+                    self._send_json(payload)
                     return
                 if route.startswith("/api/runs/"):
                     paged = "limit" in query or "offset" in query
                     limit = _bounded_page(query.get("limit", [None])[0]) if paged else None
                     detail = dashboard.detail(route.rsplit("/", 1)[-1], limit, _offset(query.get("offset", [None])[0]))
                     if detail is None:
-                        self._send(b'{"error":"run not found"}', "application/json", 404)
+                        self._send_json({"error": "run not found"}, 404)
                     else:
-                        self._send(json.dumps(detail, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+                        self._send_json(detail)
                     return
                 if route.startswith("/report/"):
                     run_id = route.rsplit("/", 1)[-1]

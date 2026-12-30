@@ -8,6 +8,7 @@ import tracemalloc
 import unittest
 from pathlib import Path
 from urllib.request import urlopen
+from urllib.error import HTTPError
 
 import researchpack.dashboard as dashboard_module
 from researchpack.dashboard import DashboardServer
@@ -236,6 +237,52 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual(detail["data_usage"], [])
             self.assertEqual(detail["evidence_errors"]["data_usage"], "invalid-evidence-json")
 
+    def test_dashboard_bounds_paged_evidence_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-paged-bytes"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-paged-bytes", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            (run_dir / "data_usage.json").write_text(json.dumps([{"payload": "x" * 80}, {"payload": "y" * 80}]), encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            original = dashboard_module._MAX_PAGED_EVIDENCE_BYTES
+            dashboard_module._MAX_PAGED_EVIDENCE_BYTES = 128
+            try:
+                detail = DashboardServer(root, store).detail("run-paged-bytes", limit=10, offset=0)
+            finally:
+                dashboard_module._MAX_PAGED_EVIDENCE_BYTES = original
+            self.assertEqual(detail["data_usage"], [])
+            self.assertEqual(detail["pagination"]["data_usage"]["error"], "evidence-page-too-large")
+
+    def test_dashboard_rejects_oversized_api_response(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-api-limit"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({
+                "run_id": "run-api-limit", "status": "succeeded", "command": ["x" * 256],
+            }), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            for name in ("data_usage", "artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            original = dashboard_module._MAX_DASHBOARD_API_RESPONSE_BYTES
+            dashboard_module._MAX_DASHBOARD_API_RESPONSE_BYTES = 128
+            httpd = DashboardServer(root, store).make_server(port=0)
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with self.assertRaises(HTTPError) as context:
+                    urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/api/runs", timeout=3)
+                self.assertEqual(context.exception.code, 413)
+            finally:
+                dashboard_module._MAX_DASHBOARD_API_RESPONSE_BYTES = original
+                httpd.shutdown()
+                httpd.server_close()
+
     def test_dashboard_bounds_unpaged_evidence_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"
@@ -254,7 +301,7 @@ class DashboardAndLanguageTests(unittest.TestCase):
             finally:
                 dashboard_module._MAX_UNPAGED_EVIDENCE_BYTES = original
             self.assertEqual(detail["data_usage"], [])
-            self.assertEqual(detail["evidence_errors"]["data_usage"], "invalid-evidence-json")
+            self.assertEqual(detail["evidence_errors"]["data_usage"], "evidence-size-limit")
 
     def test_dashboard_rejects_run_symlink_outside_store(self):
         with tempfile.TemporaryDirectory() as directory:
