@@ -74,6 +74,31 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("https://pypi.org/simple/", calls[0])
 
+    def test_pip_install_uses_public_when_mirror_preflight_errors(self):
+        calls = []
+
+        class Result:
+            returncode = 0
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return Result()
+
+        def failing_diagnose(*args, **kwargs):
+            raise OSError("temporary PyPI metadata failure")
+
+        result = pip_install_with_fallback(
+            ["research-repro-pack"],
+            index_url="https://mirror.example/simple/",
+            runner=runner,
+            diagnose=failing_diagnose,
+        )
+        self.assertTrue(result["preflight_forced_public"])
+        self.assertTrue(result["fallback_attempted"])
+        self.assertEqual(result["preflight"][0]["status"], "preflight-error")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("https://pypi.org/simple/", calls[0])
+
     def test_pip_install_preflights_requirement_file(self):
         calls = []
 

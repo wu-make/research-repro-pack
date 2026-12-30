@@ -164,6 +164,9 @@ def pip_install_with_fallback(
                 report = diagnose_function(project_name, selected, public, env=env)
             except Exception as exc:
                 preflight.append({"project": project_name, "status": "preflight-error", "error": type(exc).__name__})
+                # An unknown mirror state must never silently fall through to an
+                # install from an index that could not be audited.
+                force_public = True
                 continue
             preflight.append({"project": project_name, "status": report.get("status"), "selected_latest": report.get("selected_latest"), "public_latest": report.get("public_latest")})
             if report.get("status") in {"stale", "mirror-unreachable"}:

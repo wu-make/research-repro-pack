@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.42
+
+- Force public PyPI when mirror preflight diagnostics raise an unexpected
+  error. The previous behavior recorded the error but could still install from
+  an un-audited mirror.
+- Add regression coverage for the fail-safe fallback path.
+
 ## v0.4.41
 
 - Add a cache-busting query to PyPI JSON and simple-index requests. Some CDN
