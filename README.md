@@ -42,11 +42,11 @@ For a source checkout, install the local project with:
 python -m pip install .
 ```
 
-The v0.4.45 source archive is also installable directly from GitHub when PyPI is
+The v0.4.46 source archive is also installable directly from GitHub when PyPI is
 unavailable:
 
 ```bash
-python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.45.zip
+python -m pip install https://github.com/wu-make/research-repro-pack/archive/refs/tags/v0.4.46.zip
 ```
 
 If `pip` is configured to use a private or regional mirror, a newly published
@@ -349,7 +349,7 @@ The test suite uses temporary projects and does not write into a user's research
 
 ## Project status
 
-The latest PyPI release is `v0.4.45`. It hardens Dashboard path boundaries,
+The latest PyPI release is `v0.4.46`. It hardens Dashboard path boundaries,
 rejects symlinked or junctioned run directories and evidence files that resolve
 outside the local store, and retains the cross-platform path handling,
 adds native Windows reproduction scripts, captures safe non-Python toolchain

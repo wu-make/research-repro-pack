@@ -9,7 +9,6 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .schema import validate_run_manifest
-from .utils import read_json
 
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -71,10 +70,14 @@ def _safe_run_directory(runs_root: Path, candidate: Path) -> Path | None:
 
 def _resolved_runs_root(store: Path) -> Path | None:
     try:
-        root = (store / "runs").resolve()
+        store_root = store.resolve()
+        runs = store / "runs"
+        if runs.is_symlink():
+            return None
+        root = runs.resolve()
     except (OSError, RuntimeError, ValueError):
         return None
-    return root if root.is_dir() else None
+    return root if root.parent == store_root and root.is_dir() else None
 
 
 def _safe_run_file(run_path: Path, name: str) -> Path | None:
@@ -93,6 +96,16 @@ def _safe_run_file(run_path: Path, name: str) -> Path | None:
     return resolved
 
 
+def _read_dashboard_json(path: Path | None, default: Any) -> Any:
+    """Read dashboard metadata with strict JSON and bounded failure behavior."""
+    if path is None:
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant)
+    except (OSError, UnicodeError, ValueError, RecursionError, MemoryError):
+        return default
+
+
 def _run_directories(store: Path) -> list[Path]:
     root = _resolved_runs_root(store)
     if root is None:
@@ -107,9 +120,9 @@ def _run_directories(store: Path) -> list[Path]:
 
 def _run_summary(path: Path) -> dict[str, Any]:
     run_file = _safe_run_file(path, "run.json")
-    run = read_json(run_file, {}) if run_file is not None else {}
-    run = run or {}
-    schema_errors = validate_run_manifest(run)
+    raw_run = _read_dashboard_json(run_file, {})
+    run = raw_run if isinstance(raw_run, dict) else {}
+    schema_errors = validate_run_manifest(raw_run)
     return {
         "run_id": run.get("run_id", path.name),
         "status": run.get("status", "unknown"),
@@ -259,12 +272,12 @@ def _read_evidence_array(path: Path) -> list[Any]:
 
 def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[str, Any]:
     run_file = _safe_run_file(path, "run.json")
-    run = read_json(run_file, {}) if run_file is not None else {}
-    run = run or {}
-    schema_errors = validate_run_manifest(run)
+    raw_run = _read_dashboard_json(run_file, {})
+    run = raw_run if isinstance(raw_run, dict) else {}
+    schema_errors = validate_run_manifest(raw_run)
     environment_file = _safe_run_file(path, "environment.json")
-    environment = read_json(environment_file, {}) if environment_file is not None else {}
-    environment = environment or {}
+    raw_environment = _read_dashboard_json(environment_file, {})
+    environment = raw_environment if isinstance(raw_environment, dict) else {}
     array_keys = ("data_usage", "artifacts", "parameters", "metrics")
     pagination: dict[str, dict[str, Any]] = {}
     evidence_errors: dict[str, str] = {}
@@ -296,8 +309,8 @@ def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[s
             else:
                 arrays[key], pagination[key] = _json_array_page(evidence_file, limit, offset)
     language_hooks_file = _safe_run_file(path, "language_hooks.json")
-    language_hooks = read_json(language_hooks_file, {}) if language_hooks_file is not None else {}
-    language_hooks = language_hooks or {}
+    raw_language_hooks = _read_dashboard_json(language_hooks_file, {})
+    language_hooks = raw_language_hooks if isinstance(raw_language_hooks, dict) else {}
     packages = environment.get("packages", {}) if isinstance(environment.get("packages", {}), dict) else {}
     result = {
         "run": run,

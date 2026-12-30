@@ -291,6 +291,50 @@ class DashboardAndLanguageTests(unittest.TestCase):
                 httpd.shutdown()
                 httpd.server_close()
 
+    def test_dashboard_rejects_external_runs_root_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            store.mkdir(parents=True)
+            outside = Path(directory) / "outside-runs"
+            run_dir = outside / "run-external-root"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-external-root", "status": "succeeded"}), encoding="utf-8")
+            try:
+                os.symlink(outside, store / "runs", target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symbolic links unavailable: {exc}")
+
+            server = DashboardServer(root, store)
+            self.assertEqual(server.runs(), [])
+            self.assertIsNone(server.detail("run-external-root"))
+
+    def test_dashboard_keeps_metadata_api_json_strict(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-invalid-metadata"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text('{"run_id":"run-invalid-metadata","status":"succeeded","duration_seconds":NaN}', encoding="utf-8")
+            (run_dir / "environment.json").write_text('{"platform":{"python":Infinity}}', encoding="utf-8")
+            (run_dir / "data_usage.json").write_text("[]", encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            server = DashboardServer(root, store)
+            detail = server.detail("run-invalid-metadata", limit=5, offset=0)
+            self.assertFalse(detail["schema_valid"])
+            self.assertEqual(detail["run"], {})
+            httpd = server.make_server(port=0)
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                payload = urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/api/runs/run-invalid-metadata?limit=5", timeout=3).read().decode("utf-8")
+                parsed = json.loads(payload, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+            self.assertFalse(parsed["schema_valid"])
+
 
 if __name__ == "__main__":
     unittest.main()

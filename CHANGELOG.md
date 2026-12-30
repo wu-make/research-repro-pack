@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.46
+
+- Reject an external `store/runs` symlink or junction before enumerating
+  Dashboard runs.
+- Parse run metadata, environment metadata, and language-hook metadata with
+  strict JSON handling so malformed values cannot produce non-standard API JSON.
+- Add regression coverage for the root-directory boundary and invalid metadata.
+
 ## v0.4.45
 
 - Reject Dashboard evidence and report files that are symlinked or junctioned
