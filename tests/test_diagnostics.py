@@ -204,6 +204,32 @@ class DiagnosticsTests(unittest.TestCase):
             requirements.write_text("--requirement nested requirements.txt\n", encoding="utf-8")
             self.assertEqual(_requirement_projects(["-r", str(requirements)]), ["example-package"])
 
+    def test_requirement_preflight_forces_public_when_nested_file_is_too_large(self):
+        calls = []
+
+        class Result:
+            returncode = 0
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return Result()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            requirements = root / "requirements.txt"
+            requirements.write_text("x" * (2 * 1024 * 1024 + 1), encoding="utf-8")
+            result = pip_install_with_fallback(
+                ["-r", str(requirements)],
+                index_url="https://mirror.example/simple/",
+                runner=runner,
+                diagnose=lambda *args, **kwargs: {"status": "ok"},
+            )
+        self.assertTrue(result["preflight_forced_public"])
+        self.assertTrue(result["fallback_attempted"])
+        self.assertTrue(result["preflight_warnings"])
+        self.assertEqual(len(calls), 1)
+        self.assertIn("https://pypi.org/simple/", calls[0])
+
     def test_pypi_diagnostic_accepts_current_public_index(self):
         def fetch_json(url):
             return {"releases": {"0.4.4": [], "0.4.3": []}}

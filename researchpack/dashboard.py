@@ -13,6 +13,7 @@ from .utils import read_json
 
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_MAX_EVIDENCE_BUFFER_CHARS = 2 * 1024 * 1024
 
 
 class EvidenceArrayError(ValueError):
@@ -112,6 +113,8 @@ def _iter_json_array(path: Path):
                         chunk = stream.read(64 * 1024)
                         if not chunk:
                             raise EvidenceArrayError("truncated or malformed JSON array")
+                        if len(buffer) + len(chunk) > _MAX_EVIDENCE_BUFFER_CHARS:
+                            raise EvidenceArrayError("evidence value exceeds parser limit")
                         buffer += chunk
                         continue
                     yield value

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.38
+
+- Bound Dashboard evidence parsing so a huge malformed JSON value cannot grow
+  the parser buffer without limit. The affected evidence page is withheld and
+  reported as invalid.
+- Record recursive requirement preflight files that are too large, missing,
+  remote, unreadable, or beyond the include limit, then use public PyPI when a
+  mirror cannot be audited completely.
+
 ## v0.4.37
 
 - Send explicit no-cache headers for PyPI JSON and simple-index diagnostics.

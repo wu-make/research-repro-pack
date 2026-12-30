@@ -36,9 +36,18 @@ def _requirement_project_name(value: str) -> str | None:
 
 def _requirement_projects(requirements: list[str], base_dir: Path | None = None) -> list[str]:
     """Collect project names from package arguments and bounded requirement files."""
+    projects, _ = _requirement_projects_with_warnings(requirements, base_dir)
+    return projects
+
+
+def _requirement_projects_with_warnings(
+    requirements: list[str], base_dir: Path | None = None
+) -> tuple[list[str], list[str]]:
+    """Collect project names and report files that could not be inspected."""
     projects: list[str] = []
     seen_projects: set[str] = set()
     seen_files: set[Path] = set()
+    warnings: list[str] = []
     file_count = 0
 
     def add_project(value: str) -> None:
@@ -50,17 +59,30 @@ def _requirement_projects(requirements: list[str], base_dir: Path | None = None)
     def read_file(value: str, parent: Path) -> None:
         nonlocal file_count
         value = value.split(" #", 1)[0].strip()
-        if file_count >= _MAX_PREFLIGHT_REQUIREMENT_FILES or not value or "://" in value:
+        if not value:
             return
-        path = Path(value).expanduser()
-        if not path.is_absolute():
-            path = parent / path
+        if file_count >= _MAX_PREFLIGHT_REQUIREMENT_FILES:
+            warnings.append("requirement include limit reached")
+            return
+        if "://" in value:
+            warnings.append("remote requirement include skipped")
+            return
         try:
+            path = Path(value).expanduser()
+            if not path.is_absolute():
+                path = parent / path
             path = path.resolve()
-            if path in seen_files or not path.is_file() or path.stat().st_size > _MAX_PREFLIGHT_REQUIREMENT_FILE_BYTES:
+            if path in seen_files:
+                return
+            if not path.is_file():
+                warnings.append(f"requirement file not found: {path}")
+                return
+            if path.stat().st_size > _MAX_PREFLIGHT_REQUIREMENT_FILE_BYTES:
+                warnings.append(f"requirement file exceeds preflight limit: {path}")
                 return
             text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        except (OSError, ValueError):
+            warnings.append("requirement file could not be read")
             return
         seen_files.add(path)
         file_count += 1
@@ -102,7 +124,7 @@ def _requirement_projects(requirements: list[str], base_dir: Path | None = None)
             add_project(token.split(" #", 1)[0].strip())
 
     parse(requirements, base_dir or Path.cwd())
-    return projects
+    return projects, warnings
 
 
 def pip_install_with_fallback(
@@ -121,9 +143,11 @@ def pip_install_with_fallback(
     public = normalize_index_url(public_index_url)
     preflight: list[dict[str, Any]] = []
     force_public = False
+    preflight_warnings: list[str] = []
     if allow_fallback and selected != public:
         diagnose_function = diagnose or diagnose_pypi
-        for project_name in _requirement_projects(requirements):
+        projects, preflight_warnings = _requirement_projects_with_warnings(requirements)
+        for project_name in projects:
             try:
                 report = diagnose_function(project_name, selected, public, env=env)
             except Exception as exc:
@@ -132,12 +156,15 @@ def pip_install_with_fallback(
             preflight.append({"project": project_name, "status": report.get("status"), "selected_latest": report.get("selected_latest"), "public_latest": report.get("public_latest")})
             if report.get("status") in {"stale", "mirror-unreachable"}:
                 force_public = True
+        if preflight_warnings:
+            force_public = True
     command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--index-url", selected, *requirements]
     result: dict[str, Any] = {
         "selected_index": selected,
         "public_index": public,
         "fallback_attempted": False,
         "preflight": preflight,
+        "preflight_warnings": preflight_warnings,
         "preflight_forced_public": force_public,
         "selected_returncode": None,
         "returncode": 1,

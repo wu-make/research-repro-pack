@@ -146,6 +146,28 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual(full["data_usage"], [])
             self.assertEqual(full["evidence_errors"]["data_usage"], "invalid-evidence-json")
 
+    def test_dashboard_bounds_memory_for_huge_corrupted_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-huge-corrupt"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-huge-corrupt", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            with (run_dir / "data_usage.json").open("w", encoding="utf-8") as stream:
+                stream.write('[{"path":"')
+                stream.write("x" * (8 * 1024 * 1024))
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            tracemalloc.start()
+            detail = DashboardServer(root, store).detail("run-huge-corrupt", limit=5, offset=0)
+            _, peak = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+            self.assertEqual(detail["data_usage"], [])
+            self.assertFalse(detail["pagination"]["data_usage"]["complete"])
+            self.assertEqual(detail["pagination"]["data_usage"]["error"], "invalid-evidence-json")
+            self.assertLess(peak, 20 * 1024 * 1024)
+
 
 if __name__ == "__main__":
     unittest.main()
