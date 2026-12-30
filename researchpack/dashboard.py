@@ -15,6 +15,10 @@ from .utils import read_json
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
+class EvidenceArrayError(ValueError):
+    """Raised when a stored evidence array cannot be read completely."""
+
+
 def _run_directories(store: Path) -> list[Path]:
     root = store / "runs"
     if not root.is_dir():
@@ -62,43 +66,71 @@ def _page(items: list[Any], limit: int, offset: int) -> tuple[list[Any], dict[st
 
 
 def _iter_json_array(path: Path):
-    """Yield array members incrementally without loading the whole evidence file."""
+    """Yield array members incrementally and reject truncated or malformed JSON."""
     decoder = json.JSONDecoder()
     try:
         with path.open("r", encoding="utf-8") as stream:
             buffer = ""
             started = False
+            expect_value = True
+
+            def consume_trailing() -> None:
+                if buffer.strip():
+                    raise EvidenceArrayError("trailing data after JSON array")
+                while True:
+                    chunk = stream.read(64 * 1024)
+                    if not chunk:
+                        return
+                    if chunk.strip():
+                        raise EvidenceArrayError("trailing data after JSON array")
+
             while True:
                 if not buffer:
                     chunk = stream.read(64 * 1024)
                     if not chunk:
-                        return
+                        if not started:
+                            raise EvidenceArrayError("evidence file is empty")
+                        raise EvidenceArrayError("truncated JSON array")
                     buffer = chunk
                 buffer = buffer.lstrip()
                 if not started:
                     if not buffer.startswith("["):
-                        return
+                        raise EvidenceArrayError("evidence file is not a JSON array")
                     buffer = buffer[1:]
                     started = True
                 buffer = buffer.lstrip()
+                if expect_value:
+                    if buffer.startswith("]"):
+                        buffer = buffer[1:]
+                        consume_trailing()
+                        return
+                    if buffer.startswith(","):
+                        raise EvidenceArrayError("unexpected comma in JSON array")
+                    try:
+                        value, end = decoder.raw_decode(buffer)
+                    except json.JSONDecodeError:
+                        chunk = stream.read(64 * 1024)
+                        if not chunk:
+                            raise EvidenceArrayError("truncated or malformed JSON array")
+                        buffer += chunk
+                        continue
+                    yield value
+                    buffer = buffer[end:]
+                    expect_value = False
+                    continue
                 if buffer.startswith("]"):
+                    buffer = buffer[1:]
+                    consume_trailing()
                     return
                 if buffer.startswith(","):
-                    buffer = buffer[1:].lstrip()
-                    if not buffer:
-                        continue
-                try:
-                    value, end = decoder.raw_decode(buffer)
-                except json.JSONDecodeError:
-                    chunk = stream.read(64 * 1024)
-                    if not chunk:
-                        return
-                    buffer += chunk
+                    buffer = buffer[1:]
+                    expect_value = True
                     continue
-                yield value
-                buffer = buffer[end:]
-    except (OSError, UnicodeError):
-        return
+                raise EvidenceArrayError("missing comma or closing bracket in JSON array")
+    except EvidenceArrayError:
+        raise
+    except (OSError, UnicodeError) as exc:
+        raise EvidenceArrayError("unable to read evidence JSON") from exc
 
 
 def _json_array_page(path: Path, limit: int, offset: int) -> tuple[list[Any], dict[str, Any]]:
@@ -107,11 +139,29 @@ def _json_array_page(path: Path, limit: int, offset: int) -> tuple[list[Any], di
     offset = max(0, int(offset))
     items: list[Any] = []
     total = 0
-    for value in _iter_json_array(path):
-        if offset <= total < offset + limit:
-            items.append(value)
-        total += 1
-    return items, {"total": total, "limit": limit, "offset": offset, "has_more": offset + limit < total}
+    try:
+        for value in _iter_json_array(path):
+            if offset <= total < offset + limit:
+                items.append(value)
+            total += 1
+    except EvidenceArrayError:
+        return [], {
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": False,
+            "complete": False,
+            "error": "invalid-evidence-json",
+        }
+    return items, {"total": total, "limit": limit, "offset": offset, "has_more": offset + limit < total, "complete": True}
+
+
+def _read_evidence_array(path: Path) -> list[Any]:
+    """Read a complete evidence array for the unpaged endpoint."""
+    values = list(_iter_json_array(path))
+    if not isinstance(values, list):
+        raise EvidenceArrayError("evidence JSON is not an array")
+    return values
 
 
 def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[str, Any]:
@@ -120,8 +170,15 @@ def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[s
     environment = read_json(path / "environment.json", {}) or {}
     array_keys = ("data_usage", "artifacts", "parameters", "metrics")
     pagination: dict[str, dict[str, Any]] = {}
+    evidence_errors: dict[str, str] = {}
     if limit is None:
-        arrays = {key: read_json(path / f"{key}.json", []) or [] for key in array_keys}
+        arrays = {}
+        for key in array_keys:
+            try:
+                arrays[key] = _read_evidence_array(path / f"{key}.json")
+            except EvidenceArrayError:
+                arrays[key] = []
+                evidence_errors[key] = "invalid-evidence-json"
     else:
         arrays = {}
         for key in array_keys:
@@ -147,6 +204,8 @@ def _run_detail(path: Path, limit: int | None = None, offset: int = 0) -> dict[s
     }
     if limit is not None:
         result["pagination"] = pagination
+    if evidence_errors:
+        result["evidence_errors"] = evidence_errors
     return result
 
 
@@ -181,7 +240,7 @@ async function showRun(index, offset=0){
   const schemaLabel=d.schema_valid?'valid':'invalid';
   const schemaClass=d.schema_valid?'succeeded':'failed';
   const terminationLabel=termination.requested?(termination.succeeded?'confirmed':'not confirmed'):'not requested';
-  const pagination=Object.values(d.pagination||{}), anyMore=pagination.some(x=>x.has_more), totalEvidence=d.pagination?.data_usage?.total||0; const pageInfo=(offset>0||anyMore)?`<div class="muted"><button ${offset===0?'disabled':''} onclick="showRun(${index},${Math.max(0,offset-100)})">Previous evidence</button> <span>page ${Math.floor(offset/100)+1}, ${totalEvidence} observed inputs</span> <button ${anyMore?'':'disabled'} onclick="showRun(${index},${offset+100})">Next evidence</button></div>`:'';
+  const pagination=Object.values(d.pagination||{}), anyMore=pagination.some(x=>x.has_more), invalidEvidence=pagination.some(x=>x.error), totalEvidence=d.pagination?.data_usage?.total||0; const pageInfo=(offset>0||anyMore||invalidEvidence)?`${invalidEvidence?'<div class="error">Some evidence files are incomplete or invalid JSON. The affected page was withheld.</div>':''}${offset>0||anyMore?`<div class="muted"><button ${offset===0?'disabled':''} onclick="showRun(${index},${Math.max(0,offset-100)})">Previous evidence</button> <span>page ${Math.floor(offset/100)+1}, ${totalEvidence} observed inputs</span> <button ${anyMore?'':'disabled'} onclick="showRun(${index},${offset+100})">Next evidence</button></div>`:''}`:'';
   panel.innerHTML=`<h2>${esc(run.run_id||r.run_id)}</h2><dl><dt>Status</dt><dd><span class="status ${esc(run.status)}">${esc(run.status)}</span></dd><dt>Schema</dt><dd><span class="status ${schemaClass}">${schemaLabel}</span>${d.schema_errors?.length?` <span class="muted">${esc(d.schema_errors.join('; '))}</span>`:''}</dd><dt>Command</dt><dd class="mono">${esc((run.command||[]).join(' '))}</dd><dt>Language</dt><dd>${fmt(run.language)} ${d.language_hooks?.enabled?'<span class="pill">hook enabled</span>':''}</dd><dt>Duration</dt><dd>${fmt(run.duration_seconds)} seconds</dd><dt>Evidence</dt><dd>${fmt(run.file_access_count)} accesses, ${fmt(run.data_candidate_count)} data candidates</dd><dt>Termination</dt><dd>${esc(terminationLabel)}${termination.method?` <span class="pill">${esc(termination.method)}</span>`:''}</dd><dt>Report</dt><dd><a href="${esc(d.report_url)}" target="_blank">Open HTML report</a></dd></dl>${pageInfo}<h3>Observed inputs</h3><ul class="list">${files}</ul><h3>Artifacts</h3><ul class="list">${arts}</ul><h3>Warnings</h3><ul class="list">${warnings}</ul>`;
 }
 loadRuns().catch(error=>{document.getElementById('updated').innerHTML='<span class="error">'+esc(error.message)+'</span>'});

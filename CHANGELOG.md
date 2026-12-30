@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.36
+
+- Report corrupted, truncated, missing, or trailing evidence JSON explicitly
+  in Dashboard responses and withhold partial pages instead of presenting
+  incomplete evidence as valid.
+- Compare mirror freshness with the installable public simple index while
+  exposing JSON-versus-simple propagation state to avoid false stale reports.
+- Extend recursive dependency preflight to long `--requirement path` and
+  `--constraint path` directives written on one requirements-file line.
+
 ## v0.4.35
 
 - Make mirror-aware installs deterministic by adding `--no-cache-dir`, so a

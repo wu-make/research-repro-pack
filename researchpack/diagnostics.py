@@ -79,6 +79,13 @@ def _requirement_projects(requirements: list[str], base_dir: Path | None = None)
                     index += 1
                 continue
             matched_flag = False
+            for flag in ("--requirement", "--constraint"):
+                if token.startswith(flag + " "):
+                    read_file(token[len(flag):].strip(), current_dir)
+                    matched_flag = True
+                    break
+            if matched_flag:
+                continue
             for flag in ("--requirement=", "--constraint="):
                 if token.startswith(flag):
                     read_file(token[len(flag):].strip(), current_dir)
@@ -283,8 +290,10 @@ def diagnose_pypi(
     latest_public = public_versions[0] if public_versions else None
     latest_selected = selected_versions[0] if selected_versions else None
     public_json_latest = public_json_versions[0] if public_json_versions else None
+    public_simple_latest = public_simple_versions[0] if public_simple_versions else None
     public_index_propagating = bool(public_json_latest and public_json_latest not in public_simple_versions)
-    stale = bool(latest_public and selected != public and selected_error is None and latest_public not in selected_versions)
+    public_installable_latest = public_simple_latest or public_json_latest
+    stale = bool(public_installable_latest and selected != public and selected_error is None and public_installable_latest not in selected_versions)
     status = "mirror-unreachable" if selected_error else "stale" if stale else "public-index-propagating" if public_index_propagating else "ok"
     report = {
         "schema_version": "1",
@@ -298,13 +307,17 @@ def diagnose_pypi(
         "selected_versions": selected_versions,
         "public_json_latest": public_json_latest,
         "public_simple_versions": public_simple_versions,
+        "public_simple_latest": public_simple_latest,
+        "public_installable_latest": public_installable_latest,
         "public_index_propagating": public_index_propagating,
         "mirror_stale": stale,
         "selected_index_error": selected_error,
         "status": status,
         "recommended_install": f"python -m pip install --index-url {public} {project_name}",
     }
-    if stale:
+    if stale and public_index_propagating:
+        report["message"] = "The selected index is behind the public simple index while the newest public JSON release is still propagating."
+    elif stale:
         report["message"] = "The selected index does not contain the latest public release yet."
     elif selected_error:
         report["message"] = "The selected package index could not be reached. Use public PyPI for installation."
@@ -315,10 +328,12 @@ def diagnose_pypi(
 
 def format_diagnostic(report: Mapping[str, Any]) -> str:
     if report.get("status") == "stale":
+        public_latest = report.get("public_installable_latest") or report.get("public_latest") or "unknown"
+        propagation = " Public JSON is still propagating a newer release." if report.get("public_index_propagating") else ""
         return (
             f"PyPI mirror is stale for {report['project']}: "
-            f"selected={report.get('selected_latest') or 'none'}, public={report.get('public_latest') or 'unknown'}\n"
-            f"Use: {report['recommended_install']}"
+            f"selected={report.get('selected_latest') or 'none'}, public={public_latest}\n"
+            f"Use: {report['recommended_install']}{propagation}"
         )
     if report.get("status") == "public-index-propagating":
         return f"Public PyPI is still propagating {report['project']} {report.get('public_json_latest') or 'a new release'}"

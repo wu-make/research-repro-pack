@@ -125,6 +125,27 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual(detail["pagination"]["data_usage"]["limit"], 1)
             self.assertEqual(detail["pagination"]["data_usage"]["offset"], 0)
 
+    def test_dashboard_reports_corrupted_evidence_without_partial_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-corrupt"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-corrupt", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            (run_dir / "data_usage.json").write_text('[{"path":"input.csv"},', encoding="utf-8")
+            (run_dir / "artifacts.json").write_text("[]", encoding="utf-8")
+            (run_dir / "parameters.json").write_text("[]", encoding="utf-8")
+            (run_dir / "metrics.json").write_text("[]", encoding="utf-8")
+            server = DashboardServer(root, store)
+            paged = server.detail("run-corrupt", limit=10, offset=0)
+            full = server.detail("run-corrupt")
+            self.assertEqual(paged["data_usage"], [])
+            self.assertFalse(paged["pagination"]["data_usage"]["complete"])
+            self.assertEqual(paged["pagination"]["data_usage"]["error"], "invalid-evidence-json")
+            self.assertEqual(full["data_usage"], [])
+            self.assertEqual(full["evidence_errors"]["data_usage"], "invalid-evidence-json")
+
 
 if __name__ == "__main__":
     unittest.main()
