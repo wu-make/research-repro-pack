@@ -22,6 +22,7 @@ _REQUIREMENT_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)\s*(?:\[|[<>
 _REQUIREMENT_FILE_FLAGS = {"-r", "--requirement", "-c", "--constraint"}
 _MAX_PREFLIGHT_REQUIREMENT_FILE_BYTES = 2 * 1024 * 1024
 _MAX_PREFLIGHT_REQUIREMENT_FILES = 128
+_MAX_PREFLIGHT_WARNINGS = 128
 
 
 def _requirement_project_name(value: str) -> str | None:
@@ -48,7 +49,16 @@ def _requirement_projects_with_warnings(
     seen_projects: set[str] = set()
     seen_files: set[Path] = set()
     warnings: list[str] = []
+    warning_limit_reported = False
     file_count = 0
+
+    def add_warning(message: str) -> None:
+        nonlocal warning_limit_reported
+        if len(warnings) < _MAX_PREFLIGHT_WARNINGS:
+            warnings.append(message)
+        elif not warning_limit_reported:
+            warnings.append("additional requirement preflight warnings omitted")
+            warning_limit_reported = True
 
     def add_project(value: str) -> None:
         project = _requirement_project_name(value)
@@ -62,10 +72,10 @@ def _requirement_projects_with_warnings(
         if not value:
             return
         if file_count >= _MAX_PREFLIGHT_REQUIREMENT_FILES:
-            warnings.append("requirement include limit reached")
+            add_warning("requirement include limit reached")
             return
         if "://" in value:
-            warnings.append("remote requirement include skipped")
+            add_warning("remote requirement include skipped")
             return
         try:
             path = Path(value).expanduser()
@@ -75,14 +85,14 @@ def _requirement_projects_with_warnings(
             if path in seen_files:
                 return
             if not path.is_file():
-                warnings.append(f"requirement file not found: {path}")
+                add_warning(f"requirement file not found: {path}")
                 return
             if path.stat().st_size > _MAX_PREFLIGHT_REQUIREMENT_FILE_BYTES:
-                warnings.append(f"requirement file exceeds preflight limit: {path}")
+                add_warning(f"requirement file exceeds preflight limit: {path}")
                 return
             text = path.read_text(encoding="utf-8", errors="replace")
         except (OSError, ValueError):
-            warnings.append("requirement file could not be read")
+            add_warning("requirement file could not be read")
             return
         seen_files.add(path)
         file_count += 1

@@ -230,6 +230,31 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("https://pypi.org/simple/", calls[0])
 
+    def test_requirement_preflight_bounds_warning_count(self):
+        calls = []
+
+        class Result:
+            returncode = 0
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return Result()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            requirements = root / "requirements.txt"
+            requirements.write_text("".join(f"-r missing-{index}.txt\n" for index in range(1000)), encoding="utf-8")
+            result = pip_install_with_fallback(
+                ["-r", str(requirements)],
+                index_url="https://mirror.example/simple/",
+                runner=runner,
+                diagnose=lambda *args, **kwargs: {"status": "ok"},
+            )
+        self.assertTrue(result["preflight_forced_public"])
+        self.assertLessEqual(len(result["preflight_warnings"]), 129)
+        self.assertIn("additional requirement preflight warnings omitted", result["preflight_warnings"])
+        self.assertEqual(len(calls), 1)
+
     def test_pypi_diagnostic_accepts_current_public_index(self):
         def fetch_json(url):
             return {"releases": {"0.4.4": [], "0.4.3": []}}

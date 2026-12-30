@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.39
+
+- Bound recursive requirement preflight warnings so a file with thousands of
+  missing or remote includes cannot grow diagnostic memory without limit.
+
 ## v0.4.38
 
 - Bound Dashboard evidence parsing so a huge malformed JSON value cannot grow
