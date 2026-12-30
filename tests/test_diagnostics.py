@@ -182,6 +182,19 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertFalse(report["mirror_stale"])
         self.assertEqual(report["status"], "public-index-propagating")
 
+    def test_pypi_diagnostic_detects_simple_index_ahead_of_json(self):
+        def fetch_json(url):
+            return {"releases": {"0.4.4": [], "0.4.3": []}}
+
+        def fetch_text(url):
+            return '<a href="research-repro-pack-0.4.5.tar.gz">research-repro-pack-0.4.5.tar.gz</a>'
+
+        report = diagnose_pypi(index_url="https://mirror.example/simple", fetch_json=fetch_json, fetch_text=fetch_text)
+        self.assertTrue(report["public_simple_newer_than_json"])
+        self.assertTrue(report["public_index_propagating"])
+        self.assertEqual(report["public_installable_latest"], "0.4.5")
+        self.assertEqual(report["status"], "public-index-propagating")
+
     def test_requirement_preflight_supports_long_include_on_one_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

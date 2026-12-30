@@ -204,7 +204,15 @@ def effective_index_url(index_url: str | None = None, env: Mapping[str, str] | N
 
 
 def _fetch_json(url: str, timeout: float = 15.0, attempts: int = 3, sleep_seconds: float = 1.0) -> dict[str, Any]:
-    request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "research-repro-pack"})
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+            "User-Agent": "research-repro-pack",
+        },
+    )
     value: Any = None
     last_error: Exception | None = None
     for attempt in range(max(1, attempts)):
@@ -224,7 +232,15 @@ def _fetch_json(url: str, timeout: float = 15.0, attempts: int = 3, sleep_second
 
 
 def _fetch_text(url: str, timeout: float = 15.0, attempts: int = 3, sleep_seconds: float = 1.0) -> str:
-    request = urllib.request.Request(url, headers={"Accept": "text/html", "User-Agent": "research-repro-pack"})
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "text/html",
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+            "User-Agent": "research-repro-pack",
+        },
+    )
     last_error: Exception | None = None
     for attempt in range(max(1, attempts)):
         try:
@@ -291,7 +307,9 @@ def diagnose_pypi(
     latest_selected = selected_versions[0] if selected_versions else None
     public_json_latest = public_json_versions[0] if public_json_versions else None
     public_simple_latest = public_simple_versions[0] if public_simple_versions else None
-    public_index_propagating = bool(public_json_latest and public_json_latest not in public_simple_versions)
+    public_json_newer_than_simple = bool(public_json_latest and public_json_latest not in public_simple_versions)
+    public_simple_newer_than_json = bool(public_simple_latest and public_json_latest and public_simple_latest not in public_json_versions)
+    public_index_propagating = public_json_newer_than_simple or public_simple_newer_than_json
     public_installable_latest = public_simple_latest or public_json_latest
     stale = bool(public_installable_latest and selected != public and selected_error is None and public_installable_latest not in selected_versions)
     status = "mirror-unreachable" if selected_error else "stale" if stale else "public-index-propagating" if public_index_propagating else "ok"
@@ -309,6 +327,8 @@ def diagnose_pypi(
         "public_simple_versions": public_simple_versions,
         "public_simple_latest": public_simple_latest,
         "public_installable_latest": public_installable_latest,
+        "public_json_newer_than_simple": public_json_newer_than_simple,
+        "public_simple_newer_than_json": public_simple_newer_than_json,
         "public_index_propagating": public_index_propagating,
         "mirror_stale": stale,
         "selected_index_error": selected_error,
@@ -316,7 +336,7 @@ def diagnose_pypi(
         "recommended_install": f"python -m pip install --index-url {public} {project_name}",
     }
     if stale and public_index_propagating:
-        report["message"] = "The selected index is behind the public simple index while the newest public JSON release is still propagating."
+        report["message"] = "The selected index is behind the public installable index while PyPI JSON and simple responses are still propagating different releases."
     elif stale:
         report["message"] = "The selected index does not contain the latest public release yet."
     elif selected_error:
@@ -329,7 +349,7 @@ def diagnose_pypi(
 def format_diagnostic(report: Mapping[str, Any]) -> str:
     if report.get("status") == "stale":
         public_latest = report.get("public_installable_latest") or report.get("public_latest") or "unknown"
-        propagation = " Public JSON is still propagating a newer release." if report.get("public_index_propagating") else ""
+        propagation = " PyPI JSON and simple responses are still propagating different releases." if report.get("public_index_propagating") else ""
         return (
             f"PyPI mirror is stale for {report['project']}: "
             f"selected={report.get('selected_latest') or 'none'}, public={public_latest}\n"

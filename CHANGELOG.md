@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.37
+
+- Send explicit no-cache headers for PyPI JSON and simple-index diagnostics.
+- Detect propagation mismatches in either direction between PyPI JSON and the
+  simple index, and compare mirrors with the currently installable public
+  release.
+
 ## v0.4.36
 
 - Report corrupted, truncated, missing, or trailing evidence JSON explicitly
