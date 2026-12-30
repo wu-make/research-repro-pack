@@ -15,10 +15,24 @@ from .utils import read_json
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _MAX_EVIDENCE_BUFFER_CHARS = 2 * 1024 * 1024
 _MAX_UNPAGED_EVIDENCE_ITEMS = 10_000
+_MAX_EVIDENCE_VALUE_DEPTH = 256
 
 
 class EvidenceArrayError(ValueError):
     """Raised when a stored evidence array cannot be read completely."""
+
+
+def _validate_evidence_value(value: Any) -> None:
+    """Reject deeply nested values without recursively walking user data."""
+    pending: list[tuple[Any, int]] = [(value, 1)]
+    while pending:
+        current, depth = pending.pop()
+        if depth > _MAX_EVIDENCE_VALUE_DEPTH:
+            raise EvidenceArrayError("evidence value exceeds nesting limit")
+        if isinstance(current, dict):
+            pending.extend((child, depth + 1) for child in current.values())
+        elif isinstance(current, list):
+            pending.extend((child, depth + 1) for child in current)
 
 
 def _run_directories(store: Path) -> list[Path]:
@@ -120,6 +134,7 @@ def _iter_json_array(path: Path):
                         continue
                     except (ValueError, RecursionError, MemoryError) as exc:
                         raise EvidenceArrayError("malformed or unsupported JSON value") from exc
+                    _validate_evidence_value(value)
                     yield value
                     buffer = buffer[end:]
                     expect_value = False
