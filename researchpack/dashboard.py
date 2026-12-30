@@ -14,6 +14,7 @@ from .utils import read_json
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _MAX_EVIDENCE_BUFFER_CHARS = 2 * 1024 * 1024
+_MAX_UNPAGED_EVIDENCE_ITEMS = 10_000
 
 
 class EvidenceArrayError(ValueError):
@@ -117,6 +118,8 @@ def _iter_json_array(path: Path):
                             raise EvidenceArrayError("evidence value exceeds parser limit")
                         buffer += chunk
                         continue
+                    except (ValueError, RecursionError, MemoryError) as exc:
+                        raise EvidenceArrayError("malformed or unsupported JSON value") from exc
                     yield value
                     buffer = buffer[end:]
                     expect_value = False
@@ -132,7 +135,7 @@ def _iter_json_array(path: Path):
                 raise EvidenceArrayError("missing comma or closing bracket in JSON array")
     except EvidenceArrayError:
         raise
-    except (OSError, UnicodeError) as exc:
+    except (OSError, UnicodeError, RecursionError) as exc:
         raise EvidenceArrayError("unable to read evidence JSON") from exc
 
 
@@ -161,9 +164,11 @@ def _json_array_page(path: Path, limit: int, offset: int) -> tuple[list[Any], di
 
 def _read_evidence_array(path: Path) -> list[Any]:
     """Read a complete evidence array for the unpaged endpoint."""
-    values = list(_iter_json_array(path))
-    if not isinstance(values, list):
-        raise EvidenceArrayError("evidence JSON is not an array")
+    values: list[Any] = []
+    for value in _iter_json_array(path):
+        if len(values) >= _MAX_UNPAGED_EVIDENCE_ITEMS:
+            raise EvidenceArrayError("evidence array exceeds unpaged item limit")
+        values.append(value)
     return values
 
 

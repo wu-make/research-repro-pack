@@ -168,6 +168,40 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual(detail["pagination"]["data_usage"]["error"], "invalid-evidence-json")
             self.assertLess(peak, 20 * 1024 * 1024)
 
+    def test_dashboard_rejects_deep_and_oversized_json_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-unsupported-json"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-unsupported-json", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            (run_dir / "data_usage.json").write_text("[" + "[" * 3000 + "0" + "]" * 3000 + "]", encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            server = DashboardServer(root, store)
+            paged = server.detail("run-unsupported-json", limit=5, offset=0)
+            self.assertEqual(paged["data_usage"], [])
+            self.assertFalse(paged["pagination"]["data_usage"]["complete"])
+            full = server.detail("run-unsupported-json")
+            self.assertEqual(full["data_usage"], [])
+            self.assertEqual(full["evidence_errors"]["data_usage"], "invalid-evidence-json")
+
+    def test_dashboard_bounds_unpaged_evidence_items(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-unpaged-limit"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-unpaged-limit", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            (run_dir / "data_usage.json").write_text(json.dumps([{"path": f"data/{index}.csv"} for index in range(10_001)]), encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            detail = DashboardServer(root, store).detail("run-unpaged-limit")
+            self.assertEqual(detail["data_usage"], [])
+            self.assertEqual(detail["evidence_errors"]["data_usage"], "invalid-evidence-json")
+
 
 if __name__ == "__main__":
     unittest.main()

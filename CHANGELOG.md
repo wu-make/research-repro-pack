@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.40
+
+- Bound the unpaged Dashboard evidence endpoint so oversized but valid arrays are
+  rejected as a whole instead of being loaded without limit.
+- Treat deeply nested, oversized-integer, and other unsupported JSON values as
+  invalid evidence with an explicit audit error while preserving paged memory
+  bounds.
+- Record uninspectable local, VCS, and URL requirement entries during recursive
+  preflight and force public PyPI when the configured mirror cannot be audited
+  completely.
+
 ## v0.4.39
 
 - Bound recursive requirement preflight warnings so a file with thousands of

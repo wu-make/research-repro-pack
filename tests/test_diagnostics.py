@@ -255,6 +255,28 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("additional requirement preflight warnings omitted", result["preflight_warnings"])
         self.assertEqual(len(calls), 1)
 
+    def test_requirement_preflight_forces_public_for_uninspectable_entries(self):
+        calls = []
+
+        class Result:
+            returncode = 0
+
+        def runner(command, **kwargs):
+            calls.append(command)
+            return Result()
+
+        result = pip_install_with_fallback(
+            ["git+https://example.invalid/research.git"],
+            index_url="https://mirror.example/simple/",
+            runner=runner,
+            diagnose=lambda *args, **kwargs: {"status": "ok"},
+        )
+        self.assertTrue(result["preflight_forced_public"])
+        self.assertTrue(result["preflight_warnings"])
+        self.assertTrue(result["fallback_attempted"])
+        self.assertEqual(len(calls), 1)
+        self.assertIn("https://pypi.org/simple/", calls[0])
+
     def test_pypi_diagnostic_accepts_current_public_index(self):
         def fetch_json(url):
             return {"releases": {"0.4.4": [], "0.4.3": []}}

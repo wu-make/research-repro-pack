@@ -65,6 +65,8 @@ def _requirement_projects_with_warnings(
         if project and project.lower() not in seen_projects:
             seen_projects.add(project.lower())
             projects.append(project)
+        elif "://" in value or value.startswith((".", "/", "\\")) or re.match(r"^[A-Za-z]:[\\/]", value):
+            add_warning("uninspectable local or URL requirement entry skipped")
 
     def read_file(value: str, parent: Path) -> None:
         nonlocal file_count
