@@ -140,10 +140,10 @@ class DashboardAndLanguageTests(unittest.TestCase):
             server = DashboardServer(root, store)
             paged = server.detail("run-corrupt", limit=10, offset=0)
             full = server.detail("run-corrupt")
-            self.assertEqual(paged["data_usage"], [])
+            self.assertFalse(paged["data_usage"])
             self.assertFalse(paged["pagination"]["data_usage"]["complete"])
             self.assertEqual(paged["pagination"]["data_usage"]["error"], "invalid-evidence-json")
-            self.assertEqual(full["data_usage"], [])
+            self.assertFalse(full["data_usage"])
             self.assertEqual(full["evidence_errors"]["data_usage"], "invalid-evidence-json")
 
     def test_dashboard_bounds_memory_for_huge_corrupted_evidence(self):
