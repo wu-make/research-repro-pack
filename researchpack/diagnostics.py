@@ -17,7 +17,16 @@ from typing import Any, Callable, Mapping
 
 PUBLIC_PYPI_INDEX = "https://pypi.org/simple/"
 PUBLIC_PYPI_JSON = "https://pypi.org/pypi/{project}/json"
-_VERSION_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+){1,3})(?:[-_.]([0-9A-Za-z.-]+))?")
+_VERSION_TOKEN_PATTERN = r"(?:\d+!)?\d+(?:\.\d+){1,3}(?:(?:[-_.]?)(?:a|alpha|b|beta|rc|c|pre|preview)\d*)?(?:(?:[-_.]?)post\d*)?(?:(?:[-_.]?)dev\d*)?(?:\+[0-9A-Za-z.-]+)?"
+_VERSION_RE = re.compile(rf"(?<!\d)(?P<token>{_VERSION_TOKEN_PATTERN})", re.I)
+_VERSION_TOKEN_RE = re.compile(
+    r"^(?P<epoch>\d+!)?(?P<release>\d+(?:\.\d+){1,3})"
+    r"(?:(?:[-_.]?)(?P<pre>a|alpha|b|beta|rc|c|pre|preview)(?P<pre_num>\d*))?"
+    r"(?:(?:[-_.]?)(?P<post>post)(?P<post_num>\d*))?"
+    r"(?:(?:[-_.]?)(?P<dev>dev)(?P<dev_num>\d*))?"
+    r"(?:\+[0-9A-Za-z.-]+)?$",
+    re.I,
+)
 _REQUIREMENT_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)\s*(?:\[|[<>=!~;,@\s]|$)")
 _REQUIREMENT_FILE_FLAGS = {"-r", "--requirement", "-c", "--constraint"}
 _MAX_PREFLIGHT_REQUIREMENT_FILE_BYTES = 2 * 1024 * 1024
@@ -306,14 +315,37 @@ def _fetch_text(url: str, timeout: float = 15.0, attempts: int = 3, sleep_second
 def _version_key(value: str) -> tuple[int, ...]:
     match = _VERSION_RE.search(value)
     if not match:
-        return (0,)
-    return tuple(int(part) for part in match.group(1).split("."))
+        return (0, 0, 0, 0, 0, 0, 0, 0)
+    parsed = _VERSION_TOKEN_RE.fullmatch(match.group("token"))
+    if not parsed:
+        return (0, 0, 0, 0, 0, 0, 0, 0)
+    epoch = int((parsed.group("epoch") or "0").rstrip("!"))
+    release = tuple(int(part) for part in parsed.group("release").split("."))
+    release = (release + (0, 0, 0, 0))[:4]
+    pre = (parsed.group("pre") or "").lower()
+    if parsed.group("dev"):
+        stage = 0
+        stage_rank = 0
+        serial = int(parsed.group("dev_num") or "0")
+    elif pre:
+        stage = 1
+        stage_rank = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "c": 2, "rc": 2, "pre": 2, "preview": 2}.get(pre, 0)
+        serial = int(parsed.group("pre_num") or "0")
+    elif parsed.group("post"):
+        stage = 3
+        stage_rank = 0
+        serial = int(parsed.group("post_num") or "0")
+    else:
+        stage = 2
+        stage_rank = 0
+        serial = 0
+    return (epoch, *release, stage, stage_rank, serial)
 
 
 def _simple_versions(html: str, project: str) -> list[str]:
     normalized = re.sub(r"[-_.]+", "[-_.]", project)
-    pattern = re.compile(rf"{normalized}[-_](\d+(?:\.\d+){{1,3}})(?:[-_.][^/\"']*)?", re.I)
-    values = set(pattern.findall(html))
+    pattern = re.compile(rf"{normalized}[-_](?P<version>{_VERSION_TOKEN_PATTERN})(?=[-_.\/\"'#]|$)", re.I)
+    values = {match.group("version") for match in pattern.finditer(html)}
     return sorted(values, key=_version_key, reverse=True)
 
 

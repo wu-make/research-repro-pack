@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.47
+
+- Preserve and order common PEP 440 pre-release, development, and post-release
+  suffixes in PyPI mirror diagnostics instead of truncating them to the base
+  numeric release.
+- Add regression coverage for version propagation checks involving those suffixes.
+
 ## v0.4.46
 
 - Reject an external `store/runs` symlink or junction before enumerating

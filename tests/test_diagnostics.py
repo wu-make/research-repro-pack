@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from researchpack.diagnostics import _fetch_text, _requirement_projects, diagnose_pypi, normalize_index_url, pip_install_with_fallback
+from researchpack.diagnostics import _fetch_text, _requirement_projects, _simple_versions, diagnose_pypi, normalize_index_url, pip_install_with_fallback
 from researchpack.security import _marker_applies, audit_dependencies
 
 
@@ -202,6 +202,15 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["selected_latest"], "0.4.2")
         self.assertTrue(report["mirror_stale"])
         self.assertEqual(report["status"], "stale")
+
+    def test_pypi_version_sorting_preserves_prerelease_and_postrelease_order(self):
+        html = (
+            '<a href="pkg-1.0.0.dev1.tar.gz">dev</a>'
+            '<a href="pkg-1.0.0rc1.tar.gz">rc</a>'
+            '<a href="pkg-1.0.0.tar.gz">stable</a>'
+            '<a href="pkg-1.0.0.post1.tar.gz">post</a>'
+        )
+        self.assertEqual(_simple_versions(html, "pkg"), ["1.0.0.post1", "1.0.0", "1.0.0rc1", "1.0.0.dev1"])
 
     def test_pypi_diagnostic_distinguishes_public_propagation(self):
         def fetch_json(url):
