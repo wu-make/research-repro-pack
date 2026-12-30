@@ -27,6 +27,8 @@ class V040FeatureTests(unittest.TestCase):
         self.assertIn("unsupported schema_version", validate_run_manifest({"schema_version": "9.9"})[0])
         malformed = dict(current, duration_seconds=True)
         self.assertTrue(any("duration_seconds" in error for error in validate_run_manifest(malformed)))
+        self.assertTrue(any("duration_seconds" in error for error in validate_run_manifest(dict(current, duration_seconds=float("nan")))))
+        self.assertTrue(any("duration_seconds" in error for error in validate_run_manifest(dict(current, duration_seconds=float("inf")))))
 
     def test_validate_command_accepts_recorded_run(self):
         with tempfile.TemporaryDirectory() as directory:

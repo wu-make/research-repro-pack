@@ -217,8 +217,22 @@ class DiagnosticsTests(unittest.TestCase):
             '<a href="pkg-1.2.3.4.5.tar.gz">long</a>'
             '<a href="pkg-1.2.3.4.tar.gz">short</a>'
             '<a href="pkg-1.2.3+linux.x86_64-py3-none-any.whl">local</a>'
+            '<a href="pkg-1.2.3+linux.x86_64.tar.gz">local-sdist</a>'
+            '<a href="pkg-1.2.3.tar.gz">stable</a>'
         )
-        self.assertEqual(_simple_versions(html, "pkg"), ["1.2.3.4.5", "1.2.3.4", "1.2.3+linux.x86_64"])
+        self.assertEqual(_simple_versions(html, "pkg"), ["1.2.3.4.5", "1.2.3.4", "1.2.3+linux.x86_64", "1.2.3"])
+
+    def test_pypi_version_sorting_preserves_pre_release_rank_for_dev_versions(self):
+        html = (
+            '<a href="pkg-1.0.dev1.tar.gz">dev</a>'
+            '<a href="pkg-1.0a1.dev1.tar.gz">alpha-dev</a>'
+            '<a href="pkg-1.0b1.dev1.tar.gz">beta-dev</a>'
+            '<a href="pkg-1.0rc1.dev1.tar.gz">rc-dev</a>'
+        )
+        self.assertEqual(
+            _simple_versions(html, "pkg"),
+            ["1.0rc1.dev1", "1.0b1.dev1", "1.0a1.dev1", "1.0.dev1"],
+        )
 
     def test_pypi_version_sorting_places_post_development_before_post_release(self):
         html = (
@@ -227,6 +241,29 @@ class DiagnosticsTests(unittest.TestCase):
             '<a href="pkg-1.0.tar.gz">stable</a>'
         )
         self.assertEqual(_simple_versions(html, "pkg"), ["1.0.post1", "1.0.post1.dev1", "1.0"])
+
+    def test_pypi_simple_versions_ignore_yanked_files(self):
+        html = (
+            '<a href="pkg-2.0.tar.gz" data-yanked="broken release">yanked</a>'
+            '<a href="pkg-1.9.tar.gz">usable</a>'
+        )
+        self.assertEqual(_simple_versions(html, "pkg"), ["1.9"])
+
+    def test_pypi_json_versions_ignore_releases_with_only_yanked_files(self):
+        def fetch_json(url):
+            return {
+                "releases": {
+                    "2.0": [{"filename": "pkg-2.0.tar.gz", "yanked": True}],
+                    "1.9": [{"filename": "pkg-1.9.tar.gz", "yanked": False}],
+                }
+            }
+
+        def fetch_text(url):
+            return '<a href="pkg-1.9.tar.gz">usable</a>'
+
+        report = diagnose_pypi(index_url="https://pypi.org/simple", fetch_json=fetch_json, fetch_text=fetch_text)
+        self.assertEqual(report["public_json_latest"], "1.9")
+        self.assertEqual(report["public_latest"], "1.9")
 
     def test_pypi_diagnostic_distinguishes_public_propagation(self):
         def fetch_json(url):

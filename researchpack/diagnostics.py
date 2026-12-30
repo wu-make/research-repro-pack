@@ -24,7 +24,7 @@ _VERSION_TOKEN_RE = re.compile(
     r"(?:(?:[-_.]?)(?P<pre>a|alpha|b|beta|rc|c|pre|preview)(?P<pre_num>\d*))?"
     r"(?:(?:[-_.]?)(?P<post>post)(?P<post_num>\d*))?"
     r"(?:(?:[-_.]?)(?P<dev>dev)(?P<dev_num>\d*))?"
-    r"(?:\+[0-9A-Za-z.-]+)?$",
+    r"(?:\+(?P<local>[0-9A-Za-z_]+(?:\.[0-9A-Za-z_]+)*))?$",
     re.I,
 )
 _REQUIREMENT_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)\s*(?:\[|[<>=!~;,@\s]|$)")
@@ -315,46 +315,86 @@ def _fetch_text(url: str, timeout: float = 15.0, attempts: int = 3, sleep_second
 def _version_key(value: str) -> tuple[Any, ...]:
     match = _VERSION_RE.search(value)
     if not match:
-        return (0, (0,), 0, 0, 0)
+        return (0, (0,), (0,), (0,))
     parsed = _VERSION_TOKEN_RE.fullmatch(match.group("token"))
     if not parsed:
-        return (0, (0,), 0, 0, 0)
+        return (0, (0,), (0,), (0,))
     epoch = int((parsed.group("epoch") or "0").rstrip("!"))
     release = tuple(int(part) for part in parsed.group("release").split("."))
     while len(release) > 1 and release[-1] == 0:
         release = release[:-1]
     pre = (parsed.group("pre") or "").lower()
-    if parsed.group("dev") and parsed.group("post"):
-        stage = 3
-        stage_rank = 0
-        serial = int(parsed.group("dev_num") or "0")
-    elif parsed.group("dev"):
-        stage = 0
-        stage_rank = 0
-        serial = int(parsed.group("dev_num") or "0")
-    elif pre:
-        stage = 1
-        stage_rank = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "c": 2, "rc": 2, "pre": 2, "preview": 2}.get(pre, 0)
-        serial = int(parsed.group("pre_num") or "0")
+    pre_rank = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "c": 2, "rc": 2, "pre": 2, "preview": 2}.get(pre, 0)
+    pre_serial = int(parsed.group("pre_num") or "0")
+    post_serial = int(parsed.group("post_num") or "0")
+    dev_serial = int(parsed.group("dev_num") or "0")
+    # The first component orders the public release stages according to PEP
+    # 440.  Keeping the pre-release rank in the dev key matters for versions
+    # such as ``1.0a1.dev1`` versus ``1.0.dev1``.
+    if parsed.group("post") and parsed.group("dev"):
+        stage = (1, post_serial, 0, dev_serial)
     elif parsed.group("post"):
-        stage = 4
-        stage_rank = 0
-        serial = int(parsed.group("post_num") or "0")
+        stage = (1, post_serial, 1, 0)
+    elif pre and parsed.group("dev"):
+        stage = (-1, pre_rank, pre_serial, 0, dev_serial)
+    elif pre:
+        stage = (-1, pre_rank, pre_serial, 1, 0)
+    elif parsed.group("dev"):
+        stage = (-2, 0, 0, 0, dev_serial)
     else:
-        stage = 2
-        stage_rank = 0
-        serial = 0
-    return (epoch, release, stage, stage_rank, serial)
+        stage = (0, 0, 0, 0, 0)
+    local = parsed.group("local")
+    if not local:
+        local_key: tuple[Any, ...] = (0,)
+    else:
+        segments: list[tuple[int, Any]] = []
+        for segment in local.lower().split("."):
+            if segment.isdigit():
+                segments.append((1, int(segment)))
+            else:
+                segments.append((0, segment))
+        local_key = (1, *segments)
+    return (epoch, release, stage, local_key)
 
 
 def _simple_versions(html: str, project: str) -> list[str]:
     normalized = re.sub(r"[-_.]+", "[-_.]", project)
     pattern = re.compile(rf"{normalized}[-_](?P<version>{_VERSION_TOKEN_PATTERN})(?=[-_.\/\"'#]|$)", re.I)
-    values = {
-        re.sub(r"\.(?:tar\.gz|whl|zip)$", "", match.group("version"), flags=re.I)
-        for match in pattern.finditer(html)
-    }
+    # PyPI's simple API marks yanked files with ``data-yanked``.  Ignore the
+    # entire anchor so a yanked newest file cannot make a mirror appear
+    # installable when pip would skip it.
+    anchor_pattern = re.compile(r"<a\b(?P<attrs>[^>]*)>.*?</a\s*>", re.I | re.S)
+    anchors = list(anchor_pattern.finditer(html))
+    candidates = (
+        [match.group(0) for match in anchors if not re.search(r"\bdata-yanked(?:\s*=|\s|$)", match.group("attrs"), re.I)]
+        if anchors
+        else [html]
+    )
+    values: set[str] = set()
+    for candidate in candidates:
+        for match in pattern.finditer(candidate):
+            # The version expression intentionally stops before the
+            # wheel/sdist separator, but a local marker can greedily consume
+            # the first archive suffix. Strip it so
+            # ``1.0+linux.x86_64.tar.gz`` stays ``1.0+linux.x86_64``.
+            values.add(re.sub(r"\.(?:tar\.gz|tar|gz|whl|zip)$", "", match.group("version"), flags=re.I))
     return sorted(values, key=_version_key, reverse=True)
+
+
+def _usable_json_versions(releases: Any) -> set[str]:
+    """Return release names that have at least one non-yanked file.
+
+    Test doubles and a few private indexes expose empty file lists. Those are
+    retained for compatibility, while real PyPI entries with every file
+    yanked are excluded from installability diagnostics.
+    """
+    if not isinstance(releases, dict):
+        return set()
+    usable: set[str] = set()
+    for version, files in releases.items():
+        if not isinstance(files, list) or not files or any(not isinstance(item, dict) or not item.get("yanked", False) for item in files):
+            usable.add(str(version))
+    return usable
 
 
 def diagnose_pypi(
@@ -374,7 +414,7 @@ def diagnose_pypi(
     public_metadata = fetch_json(PUBLIC_PYPI_JSON.format(project=urllib.parse.quote(project_name)))
     releases = public_metadata.get("releases", {})
     public_json_versions = sorted(
-        {str(version) for version in releases} if isinstance(releases, dict) else set(),
+        _usable_json_versions(releases),
         key=_version_key,
         reverse=True,
     )

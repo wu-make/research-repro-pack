@@ -205,6 +205,21 @@ class DashboardAndLanguageTests(unittest.TestCase):
             self.assertEqual(len(full["data_usage"]), 0)
             self.assertEqual(full["evidence_errors"]["data_usage"], "invalid-evidence-json")
 
+    def test_dashboard_rejects_a_single_valid_oversized_string_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-oversized-string"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-oversized-string", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": {}, "packages": []}), encoding="utf-8")
+            (run_dir / "data_usage.json").write_text(json.dumps([{"path": "x", "note": "x" * (2 * 1024 * 1024 + 1)}]), encoding="utf-8")
+            for name in ("artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            detail = DashboardServer(root, store).detail("run-oversized-string", limit=5, offset=0)
+            self.assertEqual(detail["data_usage"], [])
+            self.assertEqual(detail["pagination"]["data_usage"]["error"], "invalid-evidence-json")
+
     def test_dashboard_bounds_unpaged_evidence_items(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"

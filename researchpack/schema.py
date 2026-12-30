@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 
@@ -30,7 +31,12 @@ def validate_run_manifest(value: Any) -> list[str]:
         errors.append("command must be a list of strings")
     if "timed_out" in value and not isinstance(value.get("timed_out"), bool):
         errors.append("timed_out must be a boolean")
-    if "duration_seconds" in value and (isinstance(value.get("duration_seconds"), bool) or not isinstance(value.get("duration_seconds"), (int, float)) or value["duration_seconds"] < 0):
+    if "duration_seconds" in value and (
+        isinstance(value.get("duration_seconds"), bool)
+        or not isinstance(value.get("duration_seconds"), (int, float))
+        or (isinstance(value.get("duration_seconds"), float) and not math.isfinite(value["duration_seconds"]))
+        or value["duration_seconds"] < 0
+    ):
         errors.append("duration_seconds must be a non-negative number")
     if "returncode" in value and value.get("returncode") is not None and (isinstance(value.get("returncode"), bool) or not isinstance(value.get("returncode"), int)):
         errors.append("returncode must be an integer or null")

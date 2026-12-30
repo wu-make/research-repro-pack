@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.50
+
+- Ignore fully yanked releases in PyPI mirror diagnostics and preserve PEP 440
+  ordering for development, local, and archive filename versions.
+- Bound single Dashboard evidence values and make malformed report metadata
+  render safely instead of crashing the report endpoint.
+- Reject symlinked run files and export destinations before copying or writing
+  files, and add regression coverage for these safety boundaries.
+
 ## v0.4.49
 
 - Preserve arbitrary-length numeric release segments and local wheel version

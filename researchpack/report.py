@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from .schema import validate_run_manifest
-from .utils import read_json, utc_now
+from .utils import is_link_or_reparse_point, read_json, utc_now
 
 
 def _esc(value: Any) -> str:
@@ -17,16 +17,30 @@ def _table(rows: list[tuple[str, Any]]) -> str:
 
 
 def build_report(run_dir: Path) -> str:
-    run = read_json(run_dir / "run.json", {}) or {}
-    environment = read_json(run_dir / "environment.json", {}) or {}
-    usage = read_json(run_dir / "data_usage.json", []) or []
-    artifacts = read_json(run_dir / "artifacts.json", []) or []
+    def safe_read(name: str, default: Any) -> Any:
+        path = run_dir / name
+        if path.exists() and is_link_or_reparse_point(path):
+            return default
+        return read_json(path, default)
+
+    raw_run = safe_read("run.json", {})
+    raw_environment = safe_read("environment.json", {})
+    raw_usage = safe_read("data_usage.json", [])
+    raw_artifacts = safe_read("artifacts.json", [])
+    run = raw_run if isinstance(raw_run, dict) else {}
+    environment = raw_environment if isinstance(raw_environment, dict) else {}
+    usage = raw_usage if isinstance(raw_usage, list) else []
+    artifacts = raw_artifacts if isinstance(raw_artifacts, list) else []
     warnings = run.get("warnings", [])
+    if not isinstance(warnings, list):
+        warnings = [warnings]
     schema_errors = validate_run_manifest(run)
     status = run.get("status", "unknown")
     status_class = "ok" if status == "succeeded" else "bad"
     data_rows = []
     for item in usage:
+        if not isinstance(item, dict):
+            continue
         if not item.get("reads"):
             continue
         data_rows.append(
@@ -41,12 +55,22 @@ def build_report(run_dir: Path) -> str:
     artifact_rows = "".join(
         f"<tr><td>{_esc(item.get('path'))}</td><td>{_esc(item.get('size'))}</td><td>{_esc(item.get('sha256'))}</td></tr>"
         for item in artifacts
+        if isinstance(item, dict)
     )
     report_warnings = list(warnings)
     if schema_errors:
         report_warnings.append("Run manifest schema validation failed: " + "; ".join(schema_errors))
     warning_html = "".join(f"<li>{_esc(item)}</li>" for item in report_warnings) or "<li>没有发现额外警告</li>"
     platform_info = environment.get("platform", {})
+    if not isinstance(platform_info, dict):
+        platform_info = {}
+    git_info = environment.get("git", {})
+    if not isinstance(git_info, dict):
+        git_info = {}
+    command = run.get("command", [])
+    if not isinstance(command, list):
+        command = []
+    command_text = " ".join(str(item) for item in command)
     html_text = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Research Repro Pack report</title>
 <style>
@@ -69,7 +93,7 @@ th { width: 220px; color: #52647c; } .scroll { overflow: auto; }
 <footer class="muted">Generated at __GENERATED_AT__ · Research Repro Pack</footer>
 </main></body></html>"""
     summary = _table([
-        ("命令", " ".join(run.get("command", []))),
+        ("命令", command_text),
         ("语言", run.get("language")),
         ("语言钩子", run.get("language_hooks_enabled")),
         ("原生追踪", f"请求={run.get('native_trace_requested')}, 可用={run.get('native_trace_available')}"),
@@ -88,8 +112,8 @@ th { width: 220px; color: #52647c; } .scroll { overflow: auto; }
         ("系统", platform_info.get("system")),
         ("Python", platform_info.get("python")),
         ("Python 可执行文件", platform_info.get("python_executable")),
-        ("Git commit", environment.get("git", {}).get("commit")),
-        ("工作区是否有未提交修改", environment.get("git", {}).get("dirty")),
+        ("Git commit", git_info.get("commit")),
+        ("工作区是否有未提交修改", git_info.get("dirty")),
         ("GPU", environment.get("gpu")),
     ])
     return (
@@ -106,6 +130,10 @@ th { width: 220px; color: #52647c; } .scroll { overflow: auto; }
 
 
 def write_report(run_dir: Path) -> Path:
+    if is_link_or_reparse_point(run_dir) or not run_dir.is_dir():
+        raise ValueError("run directory must be a real directory")
     path = run_dir / "report.html"
+    if path.exists() and is_link_or_reparse_point(path):
+        raise ValueError("report.html must not be a symbolic link or reparse point")
     path.write_text(build_report(run_dir), encoding="utf-8")
     return path

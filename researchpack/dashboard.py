@@ -34,6 +34,8 @@ def _validate_evidence_value(value: Any) -> None:
         current, depth = pending.pop()
         if depth > _MAX_EVIDENCE_VALUE_DEPTH:
             raise EvidenceArrayError("evidence value exceeds nesting limit")
+        if isinstance(current, str) and len(current) > _MAX_EVIDENCE_BUFFER_CHARS:
+            raise EvidenceArrayError("evidence string exceeds parser limit")
         if isinstance(current, dict):
             pending.extend((child, depth + 1) for child in current.values())
         elif isinstance(current, list):
@@ -115,10 +117,14 @@ def _run_directories(store: Path) -> list[Path]:
     if root is None:
         return []
     paths = []
-    for path in root.iterdir():
-        safe = _safe_run_directory(root, path)
-        if safe is not None:
-            paths.append(safe)
+    try:
+        entries = root.iterdir()
+        for path in entries:
+            safe = _safe_run_directory(root, path)
+            if safe is not None:
+                paths.append(safe)
+    except OSError:
+        return []
     return sorted(paths, reverse=True)
 
 

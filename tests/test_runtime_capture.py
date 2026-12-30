@@ -17,10 +17,22 @@ from researchpack.environment import collect_dependency_files
 from researchpack.inventory import snapshot_files, source_inventory
 from researchpack.models import RunConfig
 from researchpack.recorder import RunRecorder
+from researchpack.report import build_report
 from researchpack.utils import is_link_or_reparse_point
 
 
 class RuntimeCaptureTests(unittest.TestCase):
+    def test_report_survives_malformed_manifest_field_types(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            (run_dir / "run.json").write_text(json.dumps({"command": "not-a-list", "warnings": "warning", "status": "failed"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text(json.dumps({"platform": [], "git": []}), encoding="utf-8")
+            (run_dir / "data_usage.json").write_text(json.dumps(["bad-entry"]), encoding="utf-8")
+            (run_dir / "artifacts.json").write_text(json.dumps(["bad-entry"]), encoding="utf-8")
+            report = build_report(run_dir)
+            self.assertIn("Research Repro Pack", report)
+            self.assertIn("warning", report)
+
     def test_windows_reparse_points_are_treated_as_links(self):
         path = Path("fixture")
         with patch("researchpack.utils.os.name", "nt"), patch.object(Path, "is_symlink", return_value=False), patch(
@@ -308,6 +320,30 @@ class RuntimeCaptureTests(unittest.TestCase):
                 next(item["reason"] for item in manifest["skipped_files"] if item["path"] == "linked.py"),
                 "symlink",
             )
+
+    def test_export_rejects_symlinked_run_directory_and_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            store = Path(directory) / "store"
+            result = RunRecorder(RunConfig(root, store, (sys.executable, "-c", "pass"))).run()
+            run_dir = Path(result["run_dir"])
+            outside_run = Path(directory) / "outside-run"
+            outside_run.mkdir()
+            (outside_run / "run.json").write_text("{}", encoding="utf-8")
+            linked_run = Path(directory) / "linked-run"
+            linked_output = Path(directory) / "linked-output"
+            output_target = Path(directory) / "output-target"
+            output_target.mkdir()
+            try:
+                linked_run.symlink_to(outside_run, target_is_directory=True)
+                linked_output.symlink_to(output_target, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symbolic links unavailable on this platform: {exc}")
+            with self.assertRaises(ValueError):
+                export_run(root, linked_run, Path(directory) / "package")
+            with self.assertRaises(ValueError):
+                export_run(root, run_dir, linked_output)
 
     def test_captures_actual_input_parameter_and_output(self):
         with tempfile.TemporaryDirectory() as directory:

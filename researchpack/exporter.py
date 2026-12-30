@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .inventory import BINARY_MANIFEST_NAMES, DATA_SUFFIXES, IGNORE_DIRS, PROJECT_MANIFEST_NAMES, PROJECT_MANIFEST_SUFFIXES, SOURCE_SUFFIXES
-from .report import write_report
+from .report import build_report
 from .schema import validate_run_manifest
 from .utils import is_link_or_reparse_point, is_sensitive_name, read_json, redact_command, redact_text, sha256_file, utc_now, write_json
 
@@ -476,6 +476,11 @@ def export_run(
     redact_patterns: tuple[str, ...] = (),
 ) -> Path:
     project_root = project_root.resolve()
+    if is_link_or_reparse_point(run_dir) or not run_dir.is_dir():
+        raise ValueError("run directory must be a real directory")
+    run_dir = run_dir.resolve()
+    if output.exists() and is_link_or_reparse_point(output):
+        raise ValueError("export output must not be a symbolic link or reparse point")
     output = output.resolve()
     if output == project_root or project_root.is_relative_to(output):
         raise ValueError("export output must be outside the project directory and cannot replace the project")
@@ -486,16 +491,25 @@ def export_run(
         else:
             shutil.rmtree(output)
     output.mkdir(parents=True, exist_ok=True)
-    run = read_json(run_dir / "run.json", {}) or {}
+    def safe_run_file(name: str) -> Path | None:
+        candidate = run_dir / name
+        if not candidate.is_file() or is_link_or_reparse_point(candidate):
+            return None
+        return candidate
+
+    run_file = safe_run_file("run.json")
+    run = read_json(run_file, {}) if run_file is not None else {}
+    run = run if isinstance(run, dict) else {}
     schema_errors = validate_run_manifest(run)
-    config = read_json(run_dir / "run_config.json", {}) or {}
+    config_file = safe_run_file("run_config.json")
+    config = read_json(config_file, {}) if config_file is not None else {}
+    config = config if isinstance(config, dict) else {}
     names = ("run.json", "run_config.json", "environment.json", "language_hooks.json", "researchpack_profile.R", "startup.m", "researchpack_log_file.m", "fopen.m", "source_inventory.json", "data_usage.json", "artifacts.json", "parameters.json", "metrics.json", "runtime_events.jsonl", "stdout.log", "stderr.log")
     for name in names:
-        source = run_dir / name
-        if source.exists() and source.is_file():
+        source = safe_run_file(name)
+        if source is not None:
             shutil.copy2(source, output / name)
-    report = write_report(run_dir)
-    shutil.copy2(report, output / "report.html")
+    (output / "report.html").write_text(build_report(run_dir), encoding="utf-8")
     copied_result = _copy_project_files(
         project_root,
         output / "source",
