@@ -479,7 +479,7 @@ def export_run(
     if is_link_or_reparse_point(run_dir) or not run_dir.is_dir():
         raise ValueError("run directory must be a real directory")
     run_dir = run_dir.resolve()
-    if output.exists() and is_link_or_reparse_point(output):
+    if output.is_symlink() or (output.exists() and is_link_or_reparse_point(output)):
         raise ValueError("export output must not be a symbolic link or reparse point")
     output = output.resolve()
     if output == project_root or project_root.is_relative_to(output):

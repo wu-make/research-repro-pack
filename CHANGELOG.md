@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.51
+
+- Close the dangling-symbolic-link boundary for report writes and export
+  destinations on platforms where `exists()` cannot see the link target.
+- Add the final regression coverage for safe report and export paths.
+
 ## v0.4.50
 
 - Ignore fully yanked releases in PyPI mirror diagnostics and preserve PEP 440

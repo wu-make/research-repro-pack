@@ -17,7 +17,7 @@ from researchpack.environment import collect_dependency_files
 from researchpack.inventory import snapshot_files, source_inventory
 from researchpack.models import RunConfig
 from researchpack.recorder import RunRecorder
-from researchpack.report import build_report
+from researchpack.report import build_report, write_report
 from researchpack.utils import is_link_or_reparse_point
 
 
@@ -334,16 +334,24 @@ class RuntimeCaptureTests(unittest.TestCase):
             linked_run = Path(directory) / "linked-run"
             linked_output = Path(directory) / "linked-output"
             output_target = Path(directory) / "output-target"
+            dangling_output = Path(directory) / "dangling-output"
+            dangling_report = run_dir / "report.html"
             output_target.mkdir()
             try:
                 linked_run.symlink_to(outside_run, target_is_directory=True)
                 linked_output.symlink_to(output_target, target_is_directory=True)
+                dangling_output.symlink_to(Path(directory) / "missing-output", target_is_directory=True)
+                dangling_report.symlink_to(Path(directory) / "missing-report")
             except (OSError, NotImplementedError) as exc:
                 self.skipTest(f"symbolic links unavailable on this platform: {exc}")
             with self.assertRaises(ValueError):
                 export_run(root, linked_run, Path(directory) / "package")
             with self.assertRaises(ValueError):
                 export_run(root, run_dir, linked_output)
+            with self.assertRaises(ValueError):
+                export_run(root, run_dir, dangling_output)
+            with self.assertRaises(ValueError):
+                write_report(run_dir)
 
     def test_captures_actual_input_parameter_and_output(self):
         with tempfile.TemporaryDirectory() as directory:
