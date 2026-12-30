@@ -15,6 +15,8 @@ RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _MAX_EVIDENCE_BUFFER_CHARS = 2 * 1024 * 1024
 _MAX_UNPAGED_EVIDENCE_ITEMS = 10_000
 _MAX_EVIDENCE_VALUE_DEPTH = 256
+_MAX_DASHBOARD_METADATA_BYTES = 2 * 1024 * 1024
+_MAX_DASHBOARD_REPORT_BYTES = 8 * 1024 * 1024
 
 
 class EvidenceArrayError(ValueError):
@@ -101,6 +103,8 @@ def _read_dashboard_json(path: Path | None, default: Any) -> Any:
     if path is None:
         return default
     try:
+        if path.stat().st_size > _MAX_DASHBOARD_METADATA_BYTES:
+            return default
         return json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant)
     except (OSError, UnicodeError, ValueError, RecursionError, MemoryError):
         return default
@@ -450,6 +454,8 @@ class DashboardServer:
                     report = _safe_run_file(run_path, "report.html") if run_path is not None else None
                     if report is None or not report.is_file():
                         self._send(b"Report not found", "text/plain; charset=utf-8", 404)
+                    elif report.stat().st_size > _MAX_DASHBOARD_REPORT_BYTES:
+                        self._send(b"Report too large", "text/plain; charset=utf-8", 413)
                     else:
                         self._send(report.read_bytes(), "text/html; charset=utf-8")
                     return

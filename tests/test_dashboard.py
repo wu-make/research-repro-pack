@@ -335,6 +335,34 @@ class DashboardAndLanguageTests(unittest.TestCase):
                 httpd.server_close()
             self.assertFalse(parsed["schema_valid"])
 
+    def test_dashboard_bounds_metadata_and_report_file_sizes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            store = root / ".researchpack"
+            run_dir = store / "runs" / "run-large-files"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run-large-files", "status": "succeeded"}), encoding="utf-8")
+            (run_dir / "environment.json").write_text('{"platform":{"python":"' + ("x" * (2 * 1024 * 1024)) + '"}}', encoding="utf-8")
+            for name in ("data_usage", "artifacts", "parameters", "metrics"):
+                (run_dir / f"{name}.json").write_text("[]", encoding="utf-8")
+            (run_dir / "report.html").write_bytes(b"x" * (8 * 1024 * 1024 + 1))
+
+            server = DashboardServer(root, store)
+            detail = server.detail("run-large-files", limit=5, offset=0)
+            self.assertEqual(detail["environment"]["platform"], None)
+
+            httpd = server.make_server(port=0)
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/report/run-large-files", timeout=3)
+                self.fail("unexpected large report response")
+            except Exception as exc:
+                self.assertIn("HTTP Error 413", str(exc))
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

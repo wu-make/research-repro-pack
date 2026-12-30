@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.48
+
+- Bound Dashboard metadata reads to 2 MiB and reject reports larger than 8 MiB
+  with an explicit HTTP 413 response before loading them into memory.
+- Add regression coverage for oversized metadata and report files.
+
 ## v0.4.47
 
 - Preserve and order common PEP 440 pre-release, development, and post-release
