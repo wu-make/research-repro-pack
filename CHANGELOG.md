@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.49
+
+- Preserve arbitrary-length numeric release segments and local wheel version
+  markers in PyPI mirror diagnostics.
+- Correct the ordering of post-development releases relative to stable and post
+  releases.
+- Add regression coverage for long, local, and post-development versions.
+
 ## v0.4.48
 
 - Bound Dashboard metadata reads to 2 MiB and reject reports larger than 8 MiB

@@ -212,6 +212,22 @@ class DiagnosticsTests(unittest.TestCase):
         )
         self.assertEqual(_simple_versions(html, "pkg"), ["1.0.0.post1", "1.0.0", "1.0.0rc1", "1.0.0.dev1"])
 
+    def test_pypi_version_sorting_handles_long_release_and_local_segments(self):
+        html = (
+            '<a href="pkg-1.2.3.4.5.tar.gz">long</a>'
+            '<a href="pkg-1.2.3.4.tar.gz">short</a>'
+            '<a href="pkg-1.2.3+linux.x86_64-py3-none-any.whl">local</a>'
+        )
+        self.assertEqual(_simple_versions(html, "pkg"), ["1.2.3.4.5", "1.2.3.4", "1.2.3+linux.x86_64"])
+
+    def test_pypi_version_sorting_places_post_development_before_post_release(self):
+        html = (
+            '<a href="pkg-1.0.post1.dev1.tar.gz">post-dev</a>'
+            '<a href="pkg-1.0.post1.tar.gz">post</a>'
+            '<a href="pkg-1.0.tar.gz">stable</a>'
+        )
+        self.assertEqual(_simple_versions(html, "pkg"), ["1.0.post1", "1.0.post1.dev1", "1.0"])
+
     def test_pypi_diagnostic_distinguishes_public_propagation(self):
         def fetch_json(url):
             return {"releases": {"0.4.5": [], "0.4.4": []}}
